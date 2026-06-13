@@ -73,5 +73,17 @@
     "vite": "catalog:",
     "wouter": "^3.3.5",
     "zod": "catalog:"
+  },
+  "dependencies": {
+    "@react-pdf/renderer": "^4.5.1",
+    "@tauri-apps/api": "^2.11.0",
+    "@tiptap/extension-text-align": "^3.26.1",
+    "@tiptap/extension-typography": "^3.26.1",
+    "@tiptap/extension-underline": "^3.26.1",
+    "@tiptap/pm": "^3.26.1",
+    "@tiptap/react": "^3.26.1",
+    "@tiptap/starter-kit": "^3.26.1",
+    "@types/react-signature-canvas": "^1.0.7",
+    "react-signature-canvas": "1.1.0-alpha.2"
   }
 }

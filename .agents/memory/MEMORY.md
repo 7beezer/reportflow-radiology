@@ -1,0 +1,2 @@
+- [Tiptap setContent API](tiptap-setcontent.md) — second arg is SetContentOptions, not a boolean; omit it for default behavior.
+- [Tauri dual-mode backend pattern](tauri-dual-mode.md) — isTauri() detects window.__TAURI__; all data calls routed through src/lib/backend.ts abstraction.

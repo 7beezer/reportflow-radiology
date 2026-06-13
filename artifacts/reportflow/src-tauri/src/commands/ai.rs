@@ -1,0 +1,216 @@
+use crate::commands::settings::get_settings;
+use crate::commands::templates::get_template;
+use crate::models::*;
+use crate::AppState;
+use rusqlite::params;
+use tauri::State;
+
+const FALLBACK_MODELS: &[&str] = &[
+    "google/gemma-4-31b-it:free",
+    "meta-llama/llama-3.2-3b-instruct:free",
+];
+
+#[tauri::command]
+pub async fn structure_report(
+    report_id: i64,
+    input: StructureReportInput,
+    state: State<'_, AppState>,
+) -> Result<StructuredReport, String> {
+    // Read settings (cloning what we need before async)
+    let (api_key, model) = {
+        let settings = get_settings(state.clone())?;
+        let key = settings
+            .openrouter_api_key
+            .filter(|k| !k.trim().is_empty())
+            .or_else(|| std::env::var("OPENROUTER_API_KEY").ok());
+        let m = settings
+            .default_model
+            .unwrap_or_else(|| "meta-llama/llama-3.3-70b-instruct:free".to_string());
+        (key, m)
+    };
+
+    // Build report context
+    let (modality, study_type) = {
+        let db = state.db.lock().map_err(|e| e.to_string())?;
+        db.query_row(
+            "SELECT modality, study_type FROM reports WHERE id = ?1",
+            params![report_id],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .map_err(|e| e.to_string())?
+    };
+
+    // Template context
+    let template_context = if let Some(tid) = input.template_id {
+        get_template(tid, state.clone())
+            .ok()
+            .map(|t| format!("\nTemplate: {} ({})\nBlocks: {}", t.name, t.modality, t.blocks))
+            .unwrap_or_default()
+    } else {
+        String::new()
+    };
+
+    let system_prompt = format!(
+        r#"You are a medical report structuring AI for radiology reports. You will be given a raw dictation transcript from a radiologist and must extract and structure it into a professional radiology report. Return ONLY valid JSON with these exact fields:
+{{
+  "clinicalHistory": "string — clinical history / indication for study",
+  "findings": "string — detailed imaging findings organized by system/organ",
+  "impression": "string — clinical impression ranked by significance",
+  "structuredContent": "string — full formatted report as HTML with proper h2/h3/p tags, suitable for a rich text editor"
+}}
+
+For structuredContent, use HTML like: <h2>Clinical History</h2><p>...</p><h2>Findings</h2><p>...</p><h2>Impression</h2><p>...</p>
+Be precise, professional, and use standard radiology terminology. If a section is not mentioned in the dictation, write 'Not provided.' for that section.{}"#,
+        template_context
+    );
+
+    let user_prompt = format!(
+        "Raw dictation transcript:\n{}\n\nPatient modality: {}\nStudy type: {}",
+        input.raw_dictation, modality, study_type
+    );
+
+    // If no API key, return fallback
+    let Some(api_key) = api_key else {
+        let fallback = fallback_structure(&input.raw_dictation, &modality, &study_type);
+        persist_structured(report_id, &fallback, &state)?;
+        return Ok(fallback);
+    };
+
+    let client = reqwest::Client::new();
+
+    let result = try_openrouter(&client, &api_key, &model, &system_prompt, &user_prompt).await;
+
+    let structured = match result {
+        Ok(s) => s,
+        Err(_) => {
+            // Try fallback models
+            let mut fallback_result = None;
+            for &fb_model in FALLBACK_MODELS {
+                if fb_model == model {
+                    continue;
+                }
+                if let Ok(s) =
+                    try_openrouter(&client, &api_key, fb_model, &system_prompt, &user_prompt).await
+                {
+                    fallback_result = Some(s);
+                    break;
+                }
+            }
+            fallback_result
+                .unwrap_or_else(|| fallback_structure(&input.raw_dictation, &modality, &study_type))
+        }
+    };
+
+    persist_structured(report_id, &structured, &state)?;
+    Ok(structured)
+}
+
+async fn try_openrouter(
+    client: &reqwest::Client,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+) -> Result<StructuredReport, String> {
+    let body = serde_json::json!({
+        "model": model,
+        "messages": [
+            { "role": "system", "content": system_prompt },
+            { "role": "user", "content": user_prompt }
+        ],
+        "max_tokens": 4000,
+        "temperature": 0.2
+    });
+
+    let resp = client
+        .post("https://openrouter.ai/api/v1/chat/completions")
+        .header("Authorization", format!("Bearer {}", api_key))
+        .header("Content-Type", "application/json")
+        .header("HTTP-Referer", "https://reportflow.app")
+        .header("X-Title", "ReportFlow Radiology")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if !resp.status().is_success() {
+        return Err(format!("OpenRouter error: {}", resp.status()));
+    }
+
+    let data: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
+    let content = data["choices"][0]["message"]["content"]
+        .as_str()
+        .ok_or("No content in response")?;
+
+    // Strip markdown code fences
+    let json_text = content
+        .trim()
+        .trim_start_matches("```json")
+        .trim_start_matches("```")
+        .trim_end_matches("```")
+        .trim();
+
+    let parsed: serde_json::Value = serde_json::from_str(json_text).map_err(|e| e.to_string())?;
+
+    Ok(StructuredReport {
+        clinical_history: parsed["clinicalHistory"]
+            .as_str()
+            .unwrap_or("Not provided.")
+            .to_string(),
+        findings: parsed["findings"]
+            .as_str()
+            .unwrap_or("Not provided.")
+            .to_string(),
+        impression: parsed["impression"]
+            .as_str()
+            .unwrap_or("Not provided.")
+            .to_string(),
+        structured_content: parsed["structuredContent"]
+            .as_str()
+            .unwrap_or("")
+            .to_string(),
+    })
+}
+
+fn fallback_structure(raw: &str, modality: &str, study_type: &str) -> StructuredReport {
+    let ch = "Clinical history as per referral.".to_string();
+    let findings = if raw.is_empty() {
+        "No dictation provided.".to_string()
+    } else {
+        raw.to_string()
+    };
+    let impression = format!("{} {} reviewed. Please refer to findings above.", modality, study_type);
+    let sc = format!(
+        "<h2>Clinical History</h2><p>{}</p><h2>Findings</h2><p>{}</p><h2>Impression</h2><p>{}</p>",
+        ch, findings, impression
+    );
+    StructuredReport {
+        clinical_history: ch,
+        findings,
+        impression,
+        structured_content: sc,
+    }
+}
+
+fn persist_structured(
+    report_id: i64,
+    structured: &StructuredReport,
+    state: &AppState,
+) -> Result<(), String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    let now = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
+    db.execute(
+        "UPDATE reports SET clinical_history = ?1, findings = ?2, impression = ?3,
+         structured_content = ?4, updated_at = ?5 WHERE id = ?6",
+        params![
+            structured.clinical_history,
+            structured.findings,
+            structured.impression,
+            structured.structured_content,
+            now,
+            report_id,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
