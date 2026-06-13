@@ -32,7 +32,7 @@ router.post("/reports/:id/structure", async (req, res): Promise<void> => {
   const settingsRows = await db.select().from(settingsTable).limit(1);
   const settings = settingsRows[0];
   const apiKey = settings?.openrouterApiKey || process.env.OPENROUTER_API_KEY;
-  const model = settings?.defaultModel || "openai/gpt-4o";
+  const model = settings?.defaultModel || "meta-llama/llama-3.3-70b-instruct:free";
 
   const rawDictation = parsed.data.rawDictation;
 
@@ -75,8 +75,13 @@ Be precise, professional, and use standard radiology terminology. If a section i
     return;
   }
 
-  try {
-    const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const FALLBACK_MODELS = [
+    "google/gemma-4-31b-it:free",
+    "meta-llama/llama-3.2-3b-instruct:free",
+  ];
+
+  async function callOpenRouter(modelName: string): Promise<Response> {
+    return fetch("https://openrouter.ai/api/v1/chat/completions", {
       method: "POST",
       headers: {
         Authorization: `Bearer ${apiKey}`,
@@ -85,15 +90,29 @@ Be precise, professional, and use standard radiology terminology. If a section i
         "X-Title": "ReportFlow Radiology",
       },
       body: JSON.stringify({
-        model,
+        model: modelName,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
         ],
-        response_format: { type: "json_object" },
+        max_tokens: 4000,
         temperature: 0.2,
       }),
     });
+  }
+
+  try {
+    let response = await callOpenRouter(model);
+
+    // On rate-limit (429) or overload (529), try fallback models once each
+    if (response.status === 429 || response.status === 529) {
+      req.log.warn({ status: response.status, model }, "Primary model rate-limited, trying fallbacks");
+      for (const fallbackModel of FALLBACK_MODELS) {
+        if (fallbackModel === model) continue;
+        response = await callOpenRouter(fallbackModel);
+        if (response.ok) break;
+      }
+    }
 
     if (!response.ok) {
       const errorText = await response.text();
@@ -114,7 +133,13 @@ Be precise, professional, and use standard radiology terminology. If a section i
       return;
     }
 
-    const structured = JSON.parse(content) as {
+    // Strip markdown code fences if the model wraps its JSON
+    const jsonText = content
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```\s*$/, "")
+      .trim();
+
+    const structured = JSON.parse(jsonText) as {
       clinicalHistory: string;
       findings: string;
       impression: string;

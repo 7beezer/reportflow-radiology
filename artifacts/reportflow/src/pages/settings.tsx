@@ -19,7 +19,7 @@ export default function Settings() {
   const [radiologistName, setRadiologistName] = useState("");
   const [radiologistCredentials, setRadiologistCredentials] = useState("");
   const [openrouterApiKey, setOpenrouterApiKey] = useState("");
-  const [defaultModel, setDefaultModel] = useState("openai/gpt-4o");
+  const [defaultModel, setDefaultModel] = useState("meta-llama/llama-3.3-70b-instruct:free");
   const [showApiKey, setShowApiKey] = useState(false);
 
   useEffect(() => {
@@ -139,7 +139,7 @@ export default function Settings() {
                 value={defaultModel}
                 onChange={setDefaultModel}
                 placeholder="openai/gpt-4o"
-                description='Recommended: "openai/gpt-4o" or "google/gemini-flash-1.5"'
+                description='Default: "meta-llama/llama-3.3-70b-instruct:free" — or any model slug from openrouter.ai/models'
               />
               <div className="p-3 rounded-lg bg-primary/5 border border-primary/15 text-sm text-muted-foreground space-y-1">
                 <p className="font-medium text-foreground">How AI structuring works</p>
