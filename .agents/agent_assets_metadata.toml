@@ -5,10 +5,16 @@ generated = []
 id = "VeHLE4FFiKllvsfoQfd_w"
 uri = "file://artifacts/reportflow/src-tauri/tauri.conf.json"
 type = "unspecified"
-title = "Updated tauri.conf.json — Windows-safe beforeDevCommand"
+title = "tauri.conf.json — final beforeDevCommand"
 
 [[outputs]]
 id = "WbodJgSxggrsfNyuWSQZC"
 uri = "file://artifacts/reportflow/package.json"
 type = "unspecified"
 title = "package.json — adds dev:tauri script"
+
+[[outputs]]
+id = "Kfy7qG8u-xu6cfMXk0p5I"
+uri = "file://package.json"
+type = "unspecified"
+title = "Root package.json — Windows-safe preinstall"
