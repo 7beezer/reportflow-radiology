@@ -5,7 +5,7 @@
   "build": {
     "frontendDist": "../dist/public",
     "devUrl": "http://localhost:24567/",
-    "beforeDevCommand": "pnpm dev"
+    "beforeDevCommand": "pnpm exec cross-env PORT=24567 BASE_PATH=/ vite --config vite.config.ts --host 0.0.0.0"
   },
   "app": {
     "windows": [

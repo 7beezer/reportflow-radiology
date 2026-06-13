@@ -5,7 +5,7 @@ generated = []
 id = "VeHLE4FFiKllvsfoQfd_w"
 uri = "file://artifacts/reportflow/src-tauri/tauri.conf.json"
 type = "unspecified"
-title = "tauri.conf.json — auto-starts frontend server"
+title = "Updated tauri.conf.json — Windows-safe beforeDevCommand"
 
 [[outputs]]
 id = "WbodJgSxggrsfNyuWSQZC"
