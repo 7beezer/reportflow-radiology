@@ -1,8 +1,10 @@
 /**
  * Whisper audio capture + transcription utilities.
  *
- * Desktop (Tauri): captures mic → PCM f32 16 kHz mono → whisper.cpp
- * Web fallback:    uses Web Speech API (Chrome/Edge only)
+ * Desktop (Tauri): captures mic in 4-second rolling chunks → PCM f32 16 kHz
+ *   mono → whisper.cpp inference → transcript delivered chunk-by-chunk in
+ *   real time via callbacks.
+ * Web fallback:    uses Web Speech API (Chrome/Edge only) with interim results.
  */
 
 import { isTauri, transcribeAudio } from "./backend";
@@ -43,7 +45,6 @@ export type ErrorCallback = (msg: string) => void;
 // ── Resample audio to 16 kHz mono Float32 for whisper ───────────────────────
 
 async function resampleTo16kHzMono(blob: Blob): Promise<Float32Array> {
-  // Decode the audio blob at any sample rate
   const arrayBuffer = await blob.arrayBuffer();
   const audioCtx = new AudioContext();
   const decoded = await audioCtx.decodeAudioData(arrayBuffer);
@@ -54,56 +55,101 @@ async function resampleTo16kHzMono(blob: Blob): Promise<Float32Array> {
     (decoded.length / decoded.sampleRate) * targetSampleRate
   );
 
-  // Offline context to resample
   const offlineCtx = new OfflineAudioContext(1, numFrames, targetSampleRate);
   const source = offlineCtx.createBufferSource();
   source.buffer = decoded;
   source.connect(offlineCtx.destination);
   source.start(0);
   const rendered = await offlineCtx.startRendering();
-  return rendered.getChannelData(0); // mono Float32Array at 16 kHz
+  return rendered.getChannelData(0);
 }
 
-// ── WhisperRecorder: records mic and sends PCM to Tauri command ──────────────
+// ── WhisperRecorder: chunked real-time transcription via Tauri ───────────────
+//
+// Audio is sliced into 4-second windows. Each window is resampled and sent
+// to whisper.cpp. Transcripts arrive via `onChunk` callback while recording
+// is still active — text appears in the UI in near-real time.
+
+export interface WhisperCallbacks {
+  /** Called with the transcript of each processed chunk */
+  onChunk: (text: string) => void;
+  /** Called when a chunk starts or finishes processing */
+  onProcessing: (active: boolean) => void;
+}
+
+const CHUNK_INTERVAL_MS = 4000; // process every 4 seconds
+const MIN_SAMPLES = 3200;       // ~0.2 s at 16 kHz — skip silent/tiny chunks
 
 export class WhisperRecorder {
   private mediaRecorder: MediaRecorder | null = null;
-  private chunks: Blob[] = [];
+  private pendingChunks: Blob[] = [];
   private stream: MediaStream | null = null;
+  private intervalId: ReturnType<typeof setInterval> | null = null;
+  private callbacks: WhisperCallbacks | null = null;
+  private stopped = false;
 
-  async start(): Promise<void> {
-    this.chunks = [];
+  async start(callbacks: WhisperCallbacks): Promise<void> {
+    this.callbacks = callbacks;
+    this.stopped = false;
+    this.pendingChunks = [];
+
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    // Prefer audio/webm for broadest support; browser picks if unsupported
     const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
       ? "audio/webm;codecs=opus"
       : "audio/webm";
     this.mediaRecorder = new MediaRecorder(this.stream, { mimeType });
     this.mediaRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) this.chunks.push(e.data);
+      if (e.data.size > 0) this.pendingChunks.push(e.data);
     };
-    this.mediaRecorder.start(200); // collect every 200 ms
+    this.mediaRecorder.start(200);
+
+    // Flush a chunk every CHUNK_INTERVAL_MS
+    this.intervalId = setInterval(() => void this.flushChunk(), CHUNK_INTERVAL_MS);
   }
 
-  async stop(language?: string): Promise<string> {
-    if (!this.mediaRecorder || !this.stream) {
-      throw new Error("Recorder not started");
+  /** Pull pending audio blobs, resample, run whisper, fire onChunk. */
+  private async flushChunk(): Promise<void> {
+    if (!this.pendingChunks.length || !this.callbacks) return;
+    const blobs = this.pendingChunks.splice(0); // take all, clear
+    this.callbacks.onProcessing(true);
+    try {
+      const blob = new Blob(blobs, { type: "audio/webm" });
+      const pcm = await resampleTo16kHzMono(blob);
+      if (pcm.length < MIN_SAMPLES) return; // too short / silent
+      const text = await transcribeAudio(Array.from(pcm), "en");
+      if (text.trim()) {
+        this.callbacks.onChunk(text.trim());
+      }
+    } catch {
+      // suppress per-chunk errors — don't crash the whole session
+    } finally {
+      if (!this.stopped) this.callbacks?.onProcessing(false);
     }
+  }
 
-    return new Promise((resolve, reject) => {
+  /** Stop recording, flush any remaining audio, then resolve. */
+  async stop(): Promise<void> {
+    this.stopped = true;
+    if (this.intervalId) {
+      clearInterval(this.intervalId);
+      this.intervalId = null;
+    }
+    if (!this.mediaRecorder || !this.stream) return;
+
+    return new Promise<void>((resolve, reject) => {
       this.mediaRecorder!.onstop = async () => {
         try {
-          const blob = new Blob(this.chunks, { type: "audio/webm" });
-          const pcmFloat32 = await resampleTo16kHzMono(blob);
-          // Tauri needs a regular Array<number> (JSON-serializable)
-          const pcmArray = Array.from(pcmFloat32);
-          const transcript = await transcribeAudio(pcmArray, language ?? "en");
-          resolve(transcript);
+          // Final flush for any audio buffered after the last interval
+          if (this.pendingChunks.length > 0) {
+            await this.flushChunk();
+          }
+          resolve();
         } catch (err) {
           reject(err);
         } finally {
-          this.stream!.getTracks().forEach((t) => t.stop());
+          this.stream?.getTracks().forEach((t) => t.stop());
           this.stream = null;
+          this.callbacks?.onProcessing(false);
         }
       };
       this.mediaRecorder!.stop();
@@ -115,7 +161,9 @@ export class WhisperRecorder {
   }
 }
 
-// ── WebSpeechRecorder: Web Speech API (browser/web mode) ────────────────────
+// ── WebSpeechRecorder: Web Speech API (browser/web mode) ─────────────────────
+// Delivers both interim (isFinal=false) and final (isFinal=true) results so
+// the UI can show live partial text while the user speaks.
 
 export class WebSpeechRecorder {
   private recognition: SpeechRecognitionInstance | null = null;
@@ -166,12 +214,8 @@ export class WebSpeechRecorder {
   }
 }
 
-// ── Unified factory ──────────────────────────────────────────────────────────
+// ── Helpers ──────────────────────────────────────────────────────────────────
 
-/**
- * Returns true if whisper.cpp local transcription is available
- * (i.e. running in Tauri with the model downloaded).
- */
 export function canUseWhisper(): boolean {
   return isTauri();
 }

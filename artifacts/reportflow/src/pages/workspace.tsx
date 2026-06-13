@@ -20,7 +20,6 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useEditor, EditorContent, Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
-import { Underline as TiptapUnderline } from "@tiptap/extension-underline";
 
 // ── Toolbar ───────────────────────────────────────────────────────────────────
 
@@ -68,6 +67,58 @@ function Toolbar({ editor }: { editor: Editor | null }) {
   );
 }
 
+// ── Live dictation status bar ─────────────────────────────────────────────────
+
+function DictationBar({
+  isListening,
+  isProcessingChunk,
+  interimText,
+  isWhisper,
+}: {
+  isListening: boolean;
+  isProcessingChunk: boolean;
+  interimText: string;
+  isWhisper: boolean;
+}) {
+  if (!isListening) return null;
+
+  return (
+    <div className="px-4 py-2 border-b bg-red-50/60 dark:bg-red-950/20 border-red-200/60 dark:border-red-900/40 flex items-start gap-2.5 min-h-[2.25rem]">
+      {isProcessingChunk ? (
+        <>
+          <Loader2 className="h-3.5 w-3.5 mt-0.5 shrink-0 animate-spin text-amber-500" />
+          <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">
+            Transcribing chunk…
+          </span>
+        </>
+      ) : interimText ? (
+        <>
+          <motion.span
+            className="mt-1 shrink-0 w-2 h-2 rounded-full bg-red-500"
+            animate={{ scale: [1, 1.5, 1], opacity: [1, 0.5, 1] }}
+            transition={{ duration: 0.9, repeat: Infinity }}
+          />
+          <span className="text-xs text-muted-foreground italic leading-relaxed">
+            {interimText}
+            <span className="animate-pulse">▌</span>
+          </span>
+        </>
+      ) : (
+        <>
+          <motion.span
+            className="mt-1 shrink-0 w-2 h-2 rounded-full bg-red-500"
+            animate={{ scale: [1, 1.5, 1], opacity: [1, 0.5, 1] }}
+            transition={{ duration: 1.1, repeat: Infinity }}
+          />
+          <span className="text-xs text-red-500 dark:text-red-400 font-medium">
+            {isWhisper ? "Listening — speak now (transcribes every ~4 s)" : "Listening…"}
+          </span>
+        </>
+      )}
+    </div>
+  );
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 export default function Workspace() {
@@ -104,14 +155,20 @@ export default function Workspace() {
   const [whisperReady, setWhisperReady] = useState(false);
   const [whisperDownloading, setWhisperDownloading] = useState(false);
 
+  // Real-time feedback states
+  const [isProcessingChunk, setIsProcessingChunk] = useState(false);
+  const [interimText, setInterimText] = useState("");          // Web Speech interim OR whisper chunk preview
+
   const whisperRecRef = useRef<WhisperRecorder | null>(null);
   const webSpeechRef = useRef<WebSpeechRecorder | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Keep a ref to rawDictation so callbacks inside closures always see latest value
+  const rawDictationRef = useRef(rawDictation);
+  useEffect(() => { rawDictationRef.current = rawDictation; }, [rawDictation]);
 
   const editor = useEditor({
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
-      TiptapUnderline,
       TextAlign.configure({ types: ["heading", "paragraph"] }),
     ],
     content: "",
@@ -133,6 +190,7 @@ export default function Workspace() {
     onUpdate: ({ editor }) => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       saveTimerRef.current = setTimeout(() => {
+        if (editor.isDestroyed) return;
         const html = editor.getHTML();
         setIsSaving(true);
         updateMut.mutate({ structuredContent: html }, { onSettled: () => setIsSaving(false) });
@@ -173,7 +231,16 @@ export default function Workspace() {
     [updateMut],
   );
 
-  // ── Mic ────────────────────────────────────────────────────────────────────
+  // Append a committed transcript chunk to the dictation box
+  const appendTranscript = useCallback((text: string) => {
+    setRawDictation(prev => {
+      const next = prev ? `${prev} ${text}` : text;
+      autoSaveDictation(next);
+      return next;
+    });
+  }, [autoSaveDictation]);
+
+  // ── Model download ──────────────────────────────────────────────────────────
 
   const handleDownloadModel = async () => {
     setWhisperDownloading(true);
@@ -186,54 +253,74 @@ export default function Workspace() {
     } finally { setWhisperDownloading(false); }
   };
 
+  // ── Mic toggle ──────────────────────────────────────────────────────────────
+
   const toggleMic = async () => {
+    // ── Tauri / whisper.cpp path ──────────────────────────────────────────────
     if (canUseWhisper()) {
       if (!whisperReady) {
-        toast.info("Downloading whisper.cpp model (~142 MB) for local transcription…");
+        toast.info("Downloading whisper small model (~466 MB) for local transcription…");
         handleDownloadModel();
         return;
       }
+
       if (isListening) {
+        // Stop recording — flush the final chunk
         setIsListening(false);
         if (!whisperRecRef.current) return;
         try {
-          toast.info("Transcribing locally with whisper.cpp…");
-          const transcript = await whisperRecRef.current.stop();
-          setRawDictation(prev => {
-            const next = prev ? `${prev} ${transcript}` : transcript;
-            autoSaveDictation(next);
-            return next;
-          });
+          setIsProcessingChunk(true);
+          await whisperRecRef.current.stop();
           toast.success("Transcription complete");
-        } catch (err) { toast.error(`Transcription failed: ${err}`); }
+        } catch (err) {
+          toast.error(`Transcription failed: ${err}`);
+        } finally {
+          setIsProcessingChunk(false);
+          setInterimText("");
+        }
         whisperRecRef.current = null;
       } else {
+        // Start recording with chunked real-time callbacks
         try {
           const rec = new WhisperRecorder();
-          await rec.start();
+          await rec.start({
+            onChunk: (text) => {
+              // Each chunk fires while recording is still active — text appears live
+              appendTranscript(text);
+              setInterimText(""); // clear any stale preview
+            },
+            onProcessing: (active) => {
+              setIsProcessingChunk(active);
+              if (active) setInterimText(""); // clear while whisper is working
+            },
+          });
           whisperRecRef.current = rec;
           setIsListening(true);
-        } catch { toast.error("Could not access microphone."); }
+        } catch {
+          toast.error("Could not access microphone.");
+        }
       }
       return;
     }
-    // Web Speech API fallback
+
+    // ── Web Speech API path ───────────────────────────────────────────────────
     if (isListening) {
       webSpeechRef.current?.stop();
       setIsListening(false);
+      setInterimText("");
       return;
     }
     webSpeechRef.current = new WebSpeechRecorder(
       (text, isFinal) => {
         if (isFinal) {
-          setRawDictation(prev => {
-            const next = prev ? `${prev} ${text}` : text;
-            autoSaveDictation(next);
-            return next;
-          });
+          appendTranscript(text);
+          setInterimText("");
+        } else {
+          // Show interim (partial) result in the live bar while user speaks
+          setInterimText(text);
         }
       },
-      (msg) => { toast.error(msg); setIsListening(false); },
+      (msg) => { toast.error(msg); setIsListening(false); setInterimText(""); },
     );
     webSpeechRef.current.start();
     setIsListening(true);
@@ -291,8 +378,8 @@ export default function Workspace() {
 
   const micLabel = canUseWhisper()
     ? whisperReady
-      ? isListening ? "Stop Recording" : "Dictate (local)"
-      : "Download Whisper"
+      ? isListening ? "Stop" : "Dictate (local)"
+      : "Download Model"
     : isListening ? "Stop" : "Dictate";
 
   return (
@@ -334,16 +421,11 @@ export default function Workspace() {
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Dictation */}
         <div className="flex flex-col w-1/2 border-r overflow-hidden">
+
+          {/* Dictation toolbar */}
           <div className="flex items-center justify-between px-5 py-3 border-b bg-card/50 shrink-0">
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium">Raw Dictation</span>
-              {isListening && (
-                <motion.span animate={{ opacity: [1, 0.3, 1] }} transition={{ duration: 1.2, repeat: Infinity }}
-                  className="flex items-center gap-1.5 text-xs text-red-500 font-medium">
-                  <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
-                  {isTauri() ? "Recording (local)" : "Listening"}
-                </motion.span>
-              )}
               {whisperDownloading && (
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                   <Loader2 className="h-3 w-3 animate-spin" /> Downloading model…
@@ -351,21 +433,36 @@ export default function Workspace() {
               )}
             </div>
             <div className="flex items-center gap-2">
-              {rawDictation && (
+              {rawDictation && !isListening && (
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground"
                   onClick={() => { setRawDictation(""); autoSaveDictation(""); }}>
                   <RotateCcw className="h-3 w-3 mr-1" /> Clear
                 </Button>
               )}
-              <Button variant={isListening ? "destructive" : "outline"} size="sm" onClick={toggleMic}
-                disabled={whisperDownloading} className={cn("h-8 gap-1.5", isListening && "shadow-sm")}>
-                {isListening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+              <Button
+                variant={isListening ? "destructive" : "outline"}
+                size="sm"
+                onClick={toggleMic}
+                disabled={whisperDownloading || isProcessingChunk}
+                className={cn("h-8 gap-1.5 transition-all", isListening && "shadow-sm ring-1 ring-red-400/40")}
+              >
+                {isListening
+                  ? <MicOff className="h-3.5 w-3.5" />
+                  : <Mic className="h-3.5 w-3.5" />}
                 <span className="text-xs">{micLabel}</span>
               </Button>
             </div>
           </div>
 
-          {isTauri() && (
+          {/* Live dictation status bar */}
+          <DictationBar
+            isListening={isListening}
+            isProcessingChunk={isProcessingChunk}
+            interimText={interimText}
+            isWhisper={isTauri()}
+          />
+
+          {isTauri() && !isListening && (
             <div className="px-5 py-1.5 bg-green-50 dark:bg-green-950/30 border-b border-green-200 dark:border-green-900">
               <p className="text-xs text-green-700 dark:text-green-400">
                 🔒 Local mode — speech never leaves your device
@@ -379,7 +476,7 @@ export default function Workspace() {
               onChange={(e) => { setRawDictation(e.target.value); autoSaveDictation(e.target.value); }}
               placeholder={
                 isTauri()
-                  ? "Click 'Dictate (local)' to record with whisper.cpp — fully private, no internet needed."
+                  ? "Click 'Dictate (local)' to start — whisper.cpp transcribes in ~4 s chunks."
                   : "Start dictating or type your findings here…"
               }
               className="flex-1 resize-none text-sm leading-relaxed font-mono border-border/50 focus-visible:ring-primary/30 bg-background"

@@ -3,10 +3,10 @@ use std::path::PathBuf;
 use tauri::State;
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-/// Model filename to use (base.en = good balance of speed/accuracy)
-const MODEL_FILENAME: &str = "ggml-base.en.bin";
+/// Model filename to use (small.en = much better accuracy, ~466 MB)
+const MODEL_FILENAME: &str = "ggml-small.en.bin";
 const MODEL_URL: &str =
-    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin";
+    "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin";
 
 fn models_dir() -> PathBuf {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
