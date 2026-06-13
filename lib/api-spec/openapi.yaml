@@ -3,20 +3,28 @@ info:
   # Do not change the title, if the title changes, the import paths will be broken
   title: Api
   version: 0.1.0
-  description: API specification
+  description: ReportFlow Radiology API
 servers:
   - url: /api
     description: Base API path
 tags:
   - name: health
     description: Health operations
+  - name: reports
+    description: Radiology report operations
+  - name: templates
+    description: Report template operations
+  - name: settings
+    description: User/clinic settings
+  - name: ai
+    description: AI structuring operations
+
 paths:
   /healthz:
     get:
       operationId: healthCheck
       tags: [health]
       summary: Health check
-      description: Returns server health status
       responses:
         "200":
           description: Healthy
@@ -24,13 +32,534 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/HealthStatus"
+
+  /reports:
+    get:
+      operationId: listReports
+      tags: [reports]
+      summary: List all reports
+      parameters:
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [draft, finalized, all]
+        - name: modality
+          in: query
+          schema:
+            type: string
+        - name: search
+          in: query
+          schema:
+            type: string
+      responses:
+        "200":
+          description: List of reports
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Report"
+    post:
+      operationId: createReport
+      tags: [reports]
+      summary: Create a new report
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportInput"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+
+  /reports/stats:
+    get:
+      operationId: getReportStats
+      tags: [reports]
+      summary: Get report statistics for dashboard
+      responses:
+        "200":
+          description: Report statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReportStats"
+
+  /reports/{id}:
+    get:
+      operationId: getReport
+      tags: [reports]
+      summary: Get a single report
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateReport
+      tags: [reports]
+      summary: Update a report
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReportUpdate"
+      responses:
+        "200":
+          description: Updated report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteReport
+      tags: [reports]
+      summary: Delete a report
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+
+  /reports/{id}/finalize:
+    patch:
+      operationId: finalizeReport
+      tags: [reports]
+      summary: Finalize a report (change status to finalized)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Finalized report
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Report"
+        "404":
+          description: Not found
+
+  /reports/{id}/structure:
+    post:
+      operationId: structureReport
+      tags: [ai]
+      summary: Use AI to structure raw dictation into a formatted report
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StructureRequest"
+      responses:
+        "200":
+          description: Structured report content
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StructureResult"
+        "404":
+          description: Not found
+
+  /templates:
+    get:
+      operationId: listTemplates
+      tags: [templates]
+      summary: List all templates
+      responses:
+        "200":
+          description: List of templates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Template"
+    post:
+      operationId: createTemplate
+      tags: [templates]
+      summary: Create a template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateInput"
+      responses:
+        "201":
+          description: Created template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+
+  /templates/{id}:
+    get:
+      operationId: getTemplate
+      tags: [templates]
+      summary: Get a template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "404":
+          description: Not found
+    patch:
+      operationId: updateTemplate
+      tags: [templates]
+      summary: Update a template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateUpdate"
+      responses:
+        "200":
+          description: Updated template
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "404":
+          description: Not found
+    delete:
+      operationId: deleteTemplate
+      tags: [templates]
+      summary: Delete a template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: Deleted
+        "404":
+          description: Not found
+
+  /settings:
+    get:
+      operationId: getSettings
+      tags: [settings]
+      summary: Get clinic/user settings
+      responses:
+        "200":
+          description: Settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+    patch:
+      operationId: updateSettings
+      tags: [settings]
+      summary: Update settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettingsUpdate"
+      responses:
+        "200":
+          description: Updated settings
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settings"
+
 components:
   schemas:
     HealthStatus:
       type: object
+      required: [status]
       properties:
         status:
           type: string
-      required:
-        - status
 
+    Report:
+      type: object
+      required: [id, patientName, patientId, studyType, modality, studyDate, status, createdAt, updatedAt]
+      properties:
+        id:
+          type: integer
+        patientName:
+          type: string
+        patientId:
+          type: string
+        studyType:
+          type: string
+        modality:
+          type: string
+          enum: [CT, MRI, X-Ray, Ultrasound, PET, Fluoroscopy, Other]
+        studyDate:
+          type: string
+        status:
+          type: string
+          enum: [draft, finalized]
+        rawDictation:
+          type: ["string", "null"]
+        structuredContent:
+          type: ["string", "null"]
+        clinicalHistory:
+          type: ["string", "null"]
+        findings:
+          type: ["string", "null"]
+        impression:
+          type: ["string", "null"]
+        templateId:
+          type: ["integer", "null"]
+        createdAt:
+          type: string
+        updatedAt:
+          type: string
+
+    ReportInput:
+      type: object
+      required: [patientName, patientId, studyType, modality, studyDate]
+      properties:
+        patientName:
+          type: string
+          minLength: 1
+        patientId:
+          type: string
+          minLength: 1
+        studyType:
+          type: string
+          minLength: 1
+        modality:
+          type: string
+          enum: [CT, MRI, X-Ray, Ultrasound, PET, Fluoroscopy, Other]
+        studyDate:
+          type: string
+        templateId:
+          type: ["integer", "null"]
+        rawDictation:
+          type: string
+
+    ReportUpdate:
+      type: object
+      properties:
+        patientName:
+          type: string
+        patientId:
+          type: string
+        studyType:
+          type: string
+        modality:
+          type: string
+          enum: [CT, MRI, X-Ray, Ultrasound, PET, Fluoroscopy, Other]
+        studyDate:
+          type: string
+        rawDictation:
+          type: string
+        clinicalHistory:
+          type: string
+        findings:
+          type: string
+        impression:
+          type: string
+        structuredContent:
+          type: string
+        status:
+          type: string
+          enum: [draft, finalized]
+        templateId:
+          type: ["integer", "null"]
+
+    ReportStats:
+      type: object
+      required: [total, drafts, finalized, byModality, recentActivity]
+      properties:
+        total:
+          type: integer
+        drafts:
+          type: integer
+        finalized:
+          type: integer
+        byModality:
+          type: array
+          items:
+            $ref: "#/components/schemas/ModalityCount"
+        recentActivity:
+          type: array
+          items:
+            $ref: "#/components/schemas/Report"
+
+    ModalityCount:
+      type: object
+      required: [modality, count]
+      properties:
+        modality:
+          type: string
+        count:
+          type: integer
+
+    StructureRequest:
+      type: object
+      required: [rawDictation]
+      properties:
+        rawDictation:
+          type: string
+        templateId:
+          type: ["integer", "null"]
+
+    StructureResult:
+      type: object
+      required: [clinicalHistory, findings, impression, structuredContent]
+      properties:
+        clinicalHistory:
+          type: string
+        findings:
+          type: string
+        impression:
+          type: string
+        structuredContent:
+          type: string
+
+    Template:
+      type: object
+      required: [id, name, modality, blocks, isDefault, createdAt]
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        modality:
+          type: string
+          enum: [CT, MRI, X-Ray, Ultrasound, PET, Fluoroscopy, General]
+        description:
+          type: ["string", "null"]
+        blocks:
+          type: string
+        isDefault:
+          type: boolean
+        createdAt:
+          type: string
+
+    TemplateInput:
+      type: object
+      required: [name, modality, blocks]
+      properties:
+        name:
+          type: string
+          minLength: 1
+        modality:
+          type: string
+          enum: [CT, MRI, X-Ray, Ultrasound, PET, Fluoroscopy, General]
+        description:
+          type: string
+        blocks:
+          type: string
+        isDefault:
+          type: boolean
+
+    TemplateUpdate:
+      type: object
+      properties:
+        name:
+          type: string
+        modality:
+          type: string
+          enum: [CT, MRI, X-Ray, Ultrasound, PET, Fluoroscopy, General]
+        description:
+          type: string
+        blocks:
+          type: string
+        isDefault:
+          type: boolean
+
+    Settings:
+      type: object
+      required: [id, clinicName]
+      properties:
+        id:
+          type: integer
+        clinicName:
+          type: string
+        clinicLogo:
+          type: ["string", "null"]
+        radiologistName:
+          type: ["string", "null"]
+        radiologistCredentials:
+          type: ["string", "null"]
+        signature:
+          type: ["string", "null"]
+        openrouterApiKey:
+          type: ["string", "null"]
+        defaultModel:
+          type: ["string", "null"]
+
+    SettingsUpdate:
+      type: object
+      properties:
+        clinicName:
+          type: string
+        clinicLogo:
+          type: string
+        radiologistName:
+          type: string
+        radiologistCredentials:
+          type: string
+        signature:
+          type: string
+        openrouterApiKey:
+          type: string
+        defaultModel:
+          type: string

@@ -1,0 +1,53 @@
+# ReportFlow Radiology: Application Overview
+
+ReportFlow Radiology is a privacy-first, desktop-native radiology dictation and reporting application designed to replace clunky, legacy medical dictation software. It combines local, real-time voice transcription with advanced generative AI to instantly structure raw medical dictation into polished, professional reports.
+
+## Core Value Proposition
+For radiologists, time and accuracy are paramount. ReportFlow allows a radiologist to dictate a case naturally—without needing to manually call out headings or formatting commands. The application captures the raw speech entirely on-device (ensuring patient privacy) and then leverages an LLM to intelligently map the findings into a predefined, highly structured medical template.
+
+---
+
+## 🏗️ Technical Architecture
+
+The application is built using a modern, highly performant stack designed for desktop delivery:
+
+- **Frontend:** React 18, TypeScript, Vite, and Vanilla CSS (Tailwind utilities mixed with custom styling).
+- **Backend/Container:** Tauri v2 (Rust).
+- **Local Audio Engine:** `whisper.cpp` (`whisper-stream.exe`) executing natively via Rust Tokio processes for real-time, zero-latency dictation.
+- **AI Structuring Engine:** OpenRouter API (`openai/gpt-4o:free`) used to parse raw text into strict JSON structures.
+- **Database:** Local SQLite (via Tauri SQL plugin) for storing patient history, templates, and user settings.
+- **Export:** `pdf-lib` for generating dynamic, styled PDF documents directly in the browser environment.
+
+---
+
+## ✨ Key Features & Workflows
+
+### 1. Unified Workspace & Real-Time Dictation
+- **Focus Mode:** A distraction-free workspace that hides unnecessary sidebars.
+- **Local Transcription:** Audio is captured and processed *entirely on-device* using a heavily optimized version of OpenAI's Whisper model (`medium.en`). No audio data is ever sent to the cloud, ensuring strict compliance with medical privacy laws (HIPAA).
+- **Live Streaming:** As the radiologist speaks, the custom Rust backend streams partial text chunks directly into the UI, providing immediate visual feedback.
+
+### 2. Generative Structuring
+- Instead of clicking through form fields, the radiologist dictates a continuous stream of consciousness.
+- Clicking **"Generate Report"** sends the raw text and the selected medical template to an LLM.
+- The AI intelligently extracts clinical history, categorizes organ findings, and isolates the final impression, returning a strictly formatted JSON object.
+
+### 3. Word-Like Document Editor
+- The generated JSON is mapped into a beautiful, continuous reading view.
+- The UI mimics a standard Word document, using borderless, auto-expanding text areas. This allows the doctor to freely edit, tweak, or append to the AI-generated text before finalizing.
+
+### 4. Custom Template Maker
+- Users can design their own reporting templates for different modalities (CT, MRI, X-Ray, Ultrasound).
+- **Blocks System:** Templates are built using modular blocks: *Free Text*, *Organs* (with default "normal" fill phrases), *Impressions*, and *Dividers*.
+
+### 5. Professional PDF Export
+- **Custom Branding:** Doctors can upload their clinic's logo, digital signature, and credentials.
+- **Rich Formatting:** Complete control over the document's aesthetic, including font families, body sizes, heading colors, bolding, and uppercase toggles.
+- **One-Click Export:** The finalized report is instantly signed and saved locally as a beautifully formatted PDF.
+
+---
+
+## 🚀 Current Status & Engineering Focus
+The application is currently undergoing a massive architectural shift to ensure **true real-time streaming dictation**. 
+
+We are actively migrating away from static `MediaRecorder` audio blobs to a highly advanced pipeline that utilizes a native `stream.exe` binary, capturing microphone data at the OS level and piping `stdout` text directly through Tauri's event bus into React's state management. This guarantees zero audio drops and millisecond text latency.
