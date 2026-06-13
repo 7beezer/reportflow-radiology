@@ -1,0 +1,14 @@
+uploads = []
+generated = []
+
+[[outputs]]
+id = "VeHLE4FFiKllvsfoQfd_w"
+uri = "file://artifacts/reportflow/src-tauri/tauri.conf.json"
+type = "unspecified"
+title = "tauri.conf.json — auto-starts frontend server"
+
+[[outputs]]
+id = "WbodJgSxggrsfNyuWSQZC"
+uri = "file://artifacts/reportflow/package.json"
+type = "unspecified"
+title = "package.json — adds dev:tauri script"
