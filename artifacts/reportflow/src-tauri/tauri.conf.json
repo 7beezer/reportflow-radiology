@@ -4,7 +4,8 @@
   "identifier": "com.reportflow.radiology",
   "build": {
     "frontendDist": "../dist/public",
-    "devUrl": "http://localhost:24567/"
+    "devUrl": "http://localhost:24567/",
+    "beforeDevCommand": "pnpm dev"
   },
   "app": {
     "windows": [
