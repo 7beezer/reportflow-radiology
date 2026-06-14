@@ -36,3 +36,9 @@ id = "Kv5M7CXKtx8IfQHhfENZG"
 uri = "file://reportflow-rs-fixes.tar.gz"
 type = "unspecified"
 title = "Rust fixes (3 files) — extract and copy to src-tauri/src/"
+
+[[outputs]]
+id = "-wYUcBJRwNPnWOkvJjbI7"
+uri = "file://reportflow-icons.tar.gz"
+type = "unspecified"
+title = "Icons folder — extract to artifacts/reportflow/src-tauri/icons/"
