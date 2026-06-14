@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { useListReports, useDeleteReport, getListReportsQueryKey } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getReports, deleteReport } from "@/lib/backend";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -38,27 +38,36 @@ export default function ReportsList() {
   const [deleteId, setDeleteId] = useState<number | null>(null);
 
   const queryClient = useQueryClient();
-  const deleteReport = useDeleteReport();
 
-  const { data: reports, isLoading } = useListReports({
-    status: statusFilter === "all" ? "all" : (statusFilter as "draft" | "finalized"),
-    modality: modalityFilter === "all" ? undefined : modalityFilter,
-    search: search || undefined,
+  const { data: allReports, isLoading } = useQuery({
+    queryKey: ['reports'],
+    queryFn: getReports,
+  });
+
+  const deleteReportMutation = useMutation({
+    mutationFn: (id: number) => deleteReport(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['reports'] });
+      queryClient.invalidateQueries({ queryKey: ['report-stats'] });
+      toast.success("Report deleted");
+      setDeleteId(null);
+    },
+    onError: () => toast.error("Failed to delete report"),
+  });
+
+  const reports = (allReports ?? []).filter(r => {
+    if (statusFilter !== "all" && r.status !== statusFilter) return false;
+    if (modalityFilter !== "all" && r.modality !== modalityFilter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      if (!r.patientName.toLowerCase().includes(q) && !r.patientId.toLowerCase().includes(q)) return false;
+    }
+    return true;
   });
 
   const handleDelete = () => {
     if (!deleteId) return;
-    deleteReport.mutate(
-      { id: deleteId },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListReportsQueryKey() });
-          toast.success("Report deleted");
-          setDeleteId(null);
-        },
-        onError: () => toast.error("Failed to delete report"),
-      }
-    );
+    deleteReportMutation.mutate(deleteId);
   };
 
   return (
@@ -75,7 +84,6 @@ export default function ReportsList() {
         </Link>
       </div>
 
-      {/* Filters */}
       <div className="flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-[200px] max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -110,12 +118,11 @@ export default function ReportsList() {
         </Select>
       </div>
 
-      {/* Table */}
       {isLoading ? (
         <div className="flex items-center justify-center py-20">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
-      ) : !reports || reports.length === 0 ? (
+      ) : reports.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-20 gap-4 text-center">
           <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center">
             <FileText className="h-8 w-8 text-muted-foreground" />
@@ -149,10 +156,7 @@ export default function ReportsList() {
             </thead>
             <tbody className="divide-y divide-border/50">
               {reports.map((report) => (
-                <tr
-                  key={report.id}
-                  className="group hover:bg-accent/50 transition-colors"
-                >
+                <tr key={report.id} className="group hover:bg-accent/50 transition-colors">
                   <td className="px-5 py-3.5">
                     <div className="font-medium text-foreground">{report.patientName}</div>
                     <div className="text-xs text-muted-foreground">ID: {report.patientId}</div>
@@ -228,7 +232,7 @@ export default function ReportsList() {
               onClick={handleDelete}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleteReport.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete"}
+              {deleteReportMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

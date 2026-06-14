@@ -1,4 +1,5 @@
-import { useGetReportStats, useListReports } from "@workspace/api-client-react";
+import { useQuery } from "@tanstack/react-query";
+import { getReportStats, getReports } from "@/lib/backend";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Link } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -7,11 +8,25 @@ import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip, Legend } from "recha
 import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
 
-export default function Dashboard() {
-  const { data: stats, isLoading: statsLoading } = useGetReportStats();
-  const { data: reports, isLoading: reportsLoading } = useListReports({ status: "all" });
+const COLORS = ['#1B4FD8', '#3B82F6', '#0EA5E9', '#10B981', '#F59E0B', '#F97316', '#8B5CF6'];
 
-  const COLORS = ['#1B4FD8', '#3B82F6', '#0EA5E9', '#10B981', '#F59E0B', '#F97316', '#8B5CF6'];
+export default function Dashboard() {
+  const { data: stats, isLoading: statsLoading } = useQuery({
+    queryKey: ['report-stats'],
+    queryFn: getReportStats,
+  });
+
+  const { data: reports, isLoading: reportsLoading } = useQuery({
+    queryKey: ['reports'],
+    queryFn: getReports,
+  });
+
+  const byModality = Object.entries(
+    (reports ?? []).reduce<Record<string, number>>((acc, r) => {
+      acc[r.modality] = (acc[r.modality] ?? 0) + 1;
+      return acc;
+    }, {})
+  ).map(([modality, count]) => ({ modality, count }));
 
   return (
     <div className="p-8 max-w-6xl mx-auto space-y-8">
@@ -57,7 +72,7 @@ export default function Dashboard() {
               <Clock className="h-4 w-4 text-muted-foreground" />
             </CardHeader>
             <CardContent>
-              <div className="text-3xl font-bold">{stats.drafts}</div>
+              <div className="text-3xl font-bold">{stats.draft}</div>
             </CardContent>
           </Card>
         </div>
@@ -119,12 +134,12 @@ export default function Dashboard() {
               <div className="h-[300px] flex items-center justify-center">
                 <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
               </div>
-            ) : stats?.byModality && stats.byModality.length > 0 ? (
+            ) : byModality.length > 0 ? (
               <div className="h-[300px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <PieChart>
                     <Pie
-                      data={stats.byModality}
+                      data={byModality}
                       cx="50%"
                       cy="50%"
                       innerRadius={60}
@@ -133,11 +148,11 @@ export default function Dashboard() {
                       dataKey="count"
                       nameKey="modality"
                     >
-                      {stats.byModality.map((entry, index) => (
+                      {byModality.map((_, index) => (
                         <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
                       ))}
                     </Pie>
-                    <Tooltip 
+                    <Tooltip
                       contentStyle={{ borderRadius: '8px', border: '1px solid hsl(var(--border))', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)' }}
                       itemStyle={{ color: 'hsl(var(--foreground))' }}
                     />

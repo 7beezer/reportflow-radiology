@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { useListTemplates, useDeleteTemplate, useCreateTemplate, getListTemplatesQueryKey } from "@workspace/api-client-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { getTemplates, deleteTemplate, createTemplate } from "@/lib/backend";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -31,6 +31,7 @@ import { Plus, Lock, Trash2, Loader2, LayoutTemplate } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "Fluoroscopy", "General"] as const;
+type ModalityKey = typeof MODALITIES[number];
 
 const MODALITY_COLORS: Record<string, string> = {
   CT: "bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950 dark:text-blue-300 dark:border-blue-800",
@@ -44,14 +45,38 @@ const MODALITY_COLORS: Record<string, string> = {
 
 export default function Templates() {
   const queryClient = useQueryClient();
-  const { data: templates, isLoading } = useListTemplates();
-  const deleteTemplate = useDeleteTemplate();
-  const createTemplate = useCreateTemplate();
+
+  const { data: templates, isLoading } = useQuery({
+    queryKey: ['templates'],
+    queryFn: getTemplates,
+  });
+
+  const deleteTemplateMutation = useMutation({
+    mutationFn: (id: number) => deleteTemplate(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['templates'] });
+      toast.success("Template deleted");
+      setDeleteId(null);
+    },
+    onError: () => toast.error("Failed to delete template"),
+  });
+
+  const createTemplateMutation = useMutation({
+    mutationFn: (input: Parameters<typeof createTemplate>[0]) => createTemplate(input),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['templates'] });
+      toast.success("Template created");
+      setShowCreate(false);
+      setNewName("");
+      setNewDescription("");
+    },
+    onError: () => toast.error("Failed to create template"),
+  });
 
   const [deleteId, setDeleteId] = useState<number | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [newName, setNewName] = useState("");
-  const [newModality, setNewModality] = useState<typeof MODALITIES[number]>("CT");
+  const [newModality, setNewModality] = useState<ModalityKey>("CT");
   const [newDescription, setNewDescription] = useState("");
 
   const groupedTemplates = MODALITIES.reduce<Record<string, typeof templates>>((acc, mod) => {
@@ -62,47 +87,22 @@ export default function Templates() {
 
   const handleDelete = () => {
     if (!deleteId) return;
-    deleteTemplate.mutate(
-      { id: deleteId },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListTemplatesQueryKey() });
-          toast.success("Template deleted");
-          setDeleteId(null);
-        },
-        onError: () => toast.error("Failed to delete template"),
-      }
-    );
+    deleteTemplateMutation.mutate(deleteId);
   };
 
   const handleCreate = () => {
     if (!newName.trim()) { toast.error("Template name is required"); return; }
-    createTemplate.mutate(
-      {
-        data: {
-          name: newName,
-          modality: newModality,
-          description: newDescription,
-          blocks: JSON.stringify([
-            { type: "free_text", label: "Clinical History", required: true },
-            { type: "free_text", label: "Technique", required: false },
-            { type: "free_text", label: "Findings", required: true },
-            { type: "impression", label: "Impression", required: true },
-          ]),
-          isDefault: false,
-        },
-      },
-      {
-        onSuccess: () => {
-          queryClient.invalidateQueries({ queryKey: getListTemplatesQueryKey() });
-          toast.success("Template created");
-          setShowCreate(false);
-          setNewName("");
-          setNewDescription("");
-        },
-        onError: () => toast.error("Failed to create template"),
-      }
-    );
+    createTemplateMutation.mutate({
+      name: newName.trim(),
+      modality: newModality,
+      description: newDescription.trim() || undefined,
+      blocks: JSON.stringify([
+        { type: "free_text", label: "Clinical History", required: true },
+        { type: "free_text", label: "Technique", required: false },
+        { type: "free_text", label: "Findings", required: true },
+        { type: "impression", label: "Impression", required: true },
+      ]),
+    });
   };
 
   return (
@@ -138,7 +138,9 @@ export default function Templates() {
             <div key={modality}>
               <div className="flex items-center gap-3 mb-4">
                 <h2 className="text-lg font-semibold tracking-tight">{modality}</h2>
-                <span className="text-sm text-muted-foreground">{group?.length} template{group?.length !== 1 ? "s" : ""}</span>
+                <span className="text-sm text-muted-foreground">
+                  {group?.length} template{group?.length !== 1 ? "s" : ""}
+                </span>
               </div>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {group?.map((template) => {
@@ -155,7 +157,7 @@ export default function Templates() {
                           <p className="font-semibold text-sm leading-tight line-clamp-2 flex-1">
                             {template.name}
                           </p>
-                          {template.isDefault && (
+                          {template.isSystem && (
                             <Lock className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
                           )}
                         </div>
@@ -177,7 +179,7 @@ export default function Templates() {
                             {blocks.length} section{blocks.length !== 1 ? "s" : ""}
                           </span>
                         </div>
-                        {!template.isDefault && (
+                        {!template.isSystem && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -197,7 +199,6 @@ export default function Templates() {
         </div>
       )}
 
-      {/* Create Dialog */}
       <Dialog open={showCreate} onOpenChange={setShowCreate}>
         <DialogContent>
           <DialogHeader>
@@ -217,7 +218,7 @@ export default function Templates() {
             </div>
             <div className="space-y-1.5">
               <Label>Modality</Label>
-              <Select value={newModality} onValueChange={(v) => setNewModality(v as typeof MODALITIES[number])}>
+              <Select value={newModality} onValueChange={(v) => setNewModality(v as ModalityKey)}>
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -238,15 +239,14 @@ export default function Templates() {
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreate(false)}>Cancel</Button>
-            <Button onClick={handleCreate} disabled={createTemplate.isPending}>
-              {createTemplate.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+            <Button onClick={handleCreate} disabled={createTemplateMutation.isPending}>
+              {createTemplateMutation.isPending && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create Template
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Delete Confirm */}
       <AlertDialog open={!!deleteId} onOpenChange={(open) => !open && setDeleteId(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -261,7 +261,7 @@ export default function Templates() {
               onClick={handleDelete}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {deleteTemplate.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete"}
+              {deleteTemplateMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

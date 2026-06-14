@@ -2,12 +2,13 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { Link, useLocation } from "wouter";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useCreateReport, useListTemplates, ReportInputModality } from "@workspace/api-client-react";
+import { useQuery, useMutation } from "@tanstack/react-query";
+import { getTemplates, createReport } from "@/lib/backend";
 import { format } from "date-fns";
 import { ArrowLeft, Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -15,11 +16,14 @@ import { Badge } from "@/components/ui/badge";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
+const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "Fluoroscopy", "Other"] as const;
+type Modality = typeof MODALITIES[number];
+
 const formSchema = z.object({
   patientName: z.string().min(1, "Patient name is required"),
   patientId: z.string().min(1, "Patient ID is required"),
   studyType: z.string().min(1, "Study type is required"),
-  modality: z.nativeEnum(ReportInputModality),
+  modality: z.enum(MODALITIES),
   studyDate: z.string(),
   templateId: z.number().nullable().optional(),
 });
@@ -28,9 +32,16 @@ type FormValues = z.infer<typeof formSchema>;
 
 export default function NewReport() {
   const [, setLocation] = useLocation();
-  const createReport = useCreateReport();
-  const { data: templates } = useListTemplates();
   const [selectedTemplateId, setSelectedTemplateId] = useState<number | null>(null);
+
+  const { data: templates } = useQuery({
+    queryKey: ['templates'],
+    queryFn: getTemplates,
+  });
+
+  const createReportMutation = useMutation({
+    mutationFn: (data: Parameters<typeof createReport>[0]) => createReport(data),
+  });
 
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
@@ -38,7 +49,7 @@ export default function NewReport() {
       patientName: "",
       patientId: "",
       studyType: "",
-      modality: ReportInputModality.CT,
+      modality: "CT" as Modality,
       studyDate: format(new Date(), "yyyy-MM-dd"),
       templateId: null,
     },
@@ -48,16 +59,25 @@ export default function NewReport() {
   const filteredTemplates = templates?.filter(t => t.modality === selectedModality) || [];
 
   function onSubmit(data: FormValues) {
-    createReport.mutate({ data: { ...data, templateId: selectedTemplateId } }, {
-      onSuccess: (report) => {
-        toast.success("Report created successfully");
-        setLocation(`/reports/${report.id}/workspace`);
+    createReportMutation.mutate(
+      {
+        patientName: data.patientName,
+        patientId: data.patientId,
+        modality: data.modality,
+        studyType: data.studyType,
+        studyDate: data.studyDate,
+        templateId: selectedTemplateId ?? undefined,
       },
-      onError: (error) => {
-        toast.error("Failed to create report");
-        console.error(error);
+      {
+        onSuccess: (report) => {
+          toast.success("Report created successfully");
+          setLocation(`/reports/${report.id}/workspace`);
+        },
+        onError: () => {
+          toast.error("Failed to create report");
+        },
       }
-    });
+    );
   }
 
   return (
@@ -120,7 +140,7 @@ export default function NewReport() {
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        {Object.values(ReportInputModality).map(modality => (
+                        {MODALITIES.map(modality => (
                           <SelectItem key={modality} value={modality}>{modality}</SelectItem>
                         ))}
                       </SelectContent>
@@ -160,9 +180,12 @@ export default function NewReport() {
 
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-semibold tracking-tight">Select Template <span className="text-muted-foreground text-sm font-normal ml-2">(Optional)</span></h2>
+              <h2 className="text-xl font-semibold tracking-tight">
+                Select Template{" "}
+                <span className="text-muted-foreground text-sm font-normal ml-2">(Optional)</span>
+              </h2>
             </div>
-            
+
             {filteredTemplates.length === 0 ? (
               <div className="p-8 text-center border rounded-lg bg-card text-muted-foreground">
                 No templates found for {selectedModality}.
@@ -170,23 +193,23 @@ export default function NewReport() {
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {filteredTemplates.map(template => (
-                  <Card 
-                    key={template.id} 
+                  <Card
+                    key={template.id}
                     className={cn(
                       "cursor-pointer transition-all hover:border-primary/50",
                       selectedTemplateId === template.id ? "border-primary ring-1 ring-primary" : ""
                     )}
                     onClick={() => setSelectedTemplateId(template.id === selectedTemplateId ? null : template.id)}
                   >
-                    <CardHeader className="p-4 pb-2 flex flex-row items-start justify-between">
-                      <div className="font-medium leading-none">{template.name}</div>
-                      {selectedTemplateId === template.id && <Check className="h-4 w-4 text-primary" />}
-                    </CardHeader>
-                    <CardContent className="p-4 pt-2">
+                    <CardContent className="p-4">
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div className="font-medium leading-none">{template.name}</div>
+                        {selectedTemplateId === template.id && <Check className="h-4 w-4 text-primary shrink-0" />}
+                      </div>
                       <p className="text-xs text-muted-foreground line-clamp-2">{template.description || "No description"}</p>
                       <div className="mt-3 flex items-center gap-2">
                         <Badge variant="secondary" className="text-[10px]">{template.modality}</Badge>
-                        {template.isDefault && <Badge variant="outline" className="text-[10px]">Default</Badge>}
+                        {template.isSystem && <Badge variant="outline" className="text-[10px]">System</Badge>}
                       </div>
                     </CardContent>
                   </Card>
@@ -199,9 +222,9 @@ export default function NewReport() {
             <Link href="/">
               <Button type="button" variant="outline">Cancel</Button>
             </Link>
-            <Button type="submit" disabled={createReport.isPending}>
-              {createReport.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Create & Workspace
+            <Button type="submit" disabled={createReportMutation.isPending}>
+              {createReportMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              Create & Open Workspace
             </Button>
           </div>
         </form>

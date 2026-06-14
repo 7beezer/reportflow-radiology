@@ -1,19 +1,22 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { 
-  LayoutDashboard, 
-  FileText, 
-  FilePlus, 
-  LayoutTemplate, 
+import {
+  LayoutDashboard,
+  FileText,
+  FilePlus,
+  LayoutTemplate,
   Settings,
   Activity
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useHealthCheck } from "@workspace/api-client-react";
+import { isTauri } from "@/lib/backend";
+import { WhisperBanner } from "./whisper-banner";
 
 export function Sidebar() {
   const [location] = useLocation();
   const { data: health } = useHealthCheck();
+  const systemOk = isTauri() ? true : health?.status === "ok";
 
   const navigation = [
     { name: "Dashboard", href: "/", icon: LayoutDashboard },
@@ -56,7 +59,7 @@ export function Sidebar() {
         <div className="mt-auto pt-4 border-t border-border flex items-center px-3 py-2 text-sm text-muted-foreground">
           <Activity className="h-4 w-4 mr-2" />
           <span className="flex-1">System Status</span>
-          <span className={cn("w-2 h-2 rounded-full", health?.status === "ok" ? "bg-green-500" : "bg-yellow-500")} />
+          <span className={cn("w-2 h-2 rounded-full", systemOk ? "bg-green-500" : "bg-yellow-500")} />
         </div>
       </div>
     </div>
@@ -68,6 +71,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-background">
       <Sidebar />
       <main className="lg:pl-64 flex-1 h-screen overflow-y-auto">
+        <WhisperBanner />
         {children}
       </main>
     </div>
