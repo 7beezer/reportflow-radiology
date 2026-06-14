@@ -47,3 +47,14 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Rust / Tauri
+artifacts/reportflow/src-tauri/target/
+
+# Vite build output
+artifacts/reportflow/dist/
+
+# Env files
+.env
+.env.local
+.env*.local
