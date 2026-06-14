@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use tauri::Emitter;
 
 const MODEL_FILENAME: &str = "ggml-small.en.bin";
 const MODEL_URL: &str =
@@ -19,20 +20,31 @@ pub fn model_path() -> PathBuf {
     models_dir().join(MODEL_FILENAME)
 }
 
+#[derive(serde::Serialize, Clone)]
+pub struct DownloadProgress {
+    pub downloaded: u64,
+    pub total: u64,
+    pub percent: f32,
+}
+
 // ── Shared: download model ────────────────────────────────────────────────────
 
 #[tauri::command]
-pub async fn download_whisper_model() -> Result<String, String> {
+pub async fn download_whisper_model(app: tauri::AppHandle) -> Result<String, String> {
     let dir = models_dir();
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let path = dir.join(MODEL_FILENAME);
 
     if path.exists() {
+        let _ = app.emit(
+            "whisper-download-progress",
+            DownloadProgress { downloaded: 0, total: 0, percent: 100.0 },
+        );
         return Ok(path.to_string_lossy().to_string());
     }
 
     let client = reqwest::Client::new();
-    let mut response = client
+    let response = client
         .get(MODEL_URL)
         .header("User-Agent", "ReportFlow/1.0")
         .send()
@@ -43,15 +55,49 @@ pub async fn download_whisper_model() -> Result<String, String> {
         return Err(format!("HTTP {}: could not download model", response.status()));
     }
 
+    // Get content length for progress calculation
+    let total = response
+        .headers()
+        .get(reqwest::header::CONTENT_LENGTH)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(0);
+
     use tokio::io::AsyncWriteExt;
     let mut file = tokio::fs::File::create(&path)
         .await
         .map_err(|e| e.to_string())?;
 
-    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+    let mut downloaded: u64 = 0;
+    let mut last_emit = std::time::Instant::now();
+
+    let mut stream = response;
+    while let Some(chunk) = stream.chunk().await.map_err(|e| e.to_string())? {
+        downloaded += chunk.len() as u64;
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
+
+        // Emit progress at most ~4× per second to avoid flooding the frontend
+        if last_emit.elapsed().as_millis() >= 250 {
+            let percent = if total > 0 {
+                (downloaded as f32 / total as f32 * 100.0).min(99.9)
+            } else {
+                0.0
+            };
+            let _ = app.emit(
+                "whisper-download-progress",
+                DownloadProgress { downloaded, total, percent },
+            );
+            last_emit = std::time::Instant::now();
+        }
     }
+
     file.flush().await.map_err(|e| e.to_string())?;
+
+    // Emit 100% when complete
+    let _ = app.emit(
+        "whisper-download-progress",
+        DownloadProgress { downloaded, total: downloaded, percent: 100.0 },
+    );
 
     Ok(path.to_string_lossy().to_string())
 }
@@ -201,12 +247,12 @@ fn write_wav(path: &std::path::Path, pcm: &[f32]) -> std::io::Result<()> {
     f.write_all(b"WAVE")?;
     f.write_all(b"fmt ")?;
     f.write_all(&16u32.to_le_bytes())?;
-    f.write_all(&1u16.to_le_bytes())?;             // PCM
-    f.write_all(&1u16.to_le_bytes())?;             // mono
+    f.write_all(&1u16.to_le_bytes())?;              // PCM
+    f.write_all(&1u16.to_le_bytes())?;              // mono
     f.write_all(&sample_rate.to_le_bytes())?;
     f.write_all(&(sample_rate * 2).to_le_bytes())?; // byte rate
-    f.write_all(&2u16.to_le_bytes())?;             // block align
-    f.write_all(&16u16.to_le_bytes())?;            // bits per sample
+    f.write_all(&2u16.to_le_bytes())?;              // block align
+    f.write_all(&16u16.to_le_bytes())?;             // bits per sample
     f.write_all(b"data")?;
     f.write_all(&data_size.to_le_bytes())?;
     for s in &samples {
