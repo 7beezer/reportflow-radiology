@@ -23,6 +23,7 @@ fn migrate(conn: &Connection) -> Result<()> {
             study_type        TEXT NOT NULL,
             study_date        TEXT NOT NULL,
             status            TEXT NOT NULL DEFAULT 'draft',
+            template_id       INTEGER REFERENCES templates(id) ON DELETE SET NULL,
             raw_dictation     TEXT,
             clinical_history  TEXT,
             findings          TEXT,
@@ -52,6 +53,11 @@ fn migrate(conn: &Connection) -> Result<()> {
         );
         "#,
     )?;
+
+    // Additive migrations for existing databases (safe to run on any version)
+    let _ = conn.execute_batch(
+        "ALTER TABLE reports ADD COLUMN template_id INTEGER REFERENCES templates(id) ON DELETE SET NULL;"
+    );
 
     // Ensure settings row exists
     conn.execute(

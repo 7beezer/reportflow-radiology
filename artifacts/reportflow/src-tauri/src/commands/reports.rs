@@ -13,13 +13,14 @@ fn row_to_report(row: &rusqlite::Row) -> rusqlite::Result<Report> {
         study_type: row.get(4)?,
         study_date: row.get(5)?,
         status: row.get(6)?,
-        raw_dictation: row.get(7)?,
-        clinical_history: row.get(8)?,
-        findings: row.get(9)?,
-        impression: row.get(10)?,
-        structured_content: row.get(11)?,
-        created_at: row.get(12)?,
-        updated_at: row.get(13)?,
+        template_id: row.get(7)?,
+        raw_dictation: row.get(8)?,
+        clinical_history: row.get(9)?,
+        findings: row.get(10)?,
+        impression: row.get(11)?,
+        structured_content: row.get(12)?,
+        created_at: row.get(13)?,
+        updated_at: row.get(14)?,
     })
 }
 
@@ -29,7 +30,7 @@ pub fn get_reports(state: State<'_, AppState>) -> Result<Vec<Report>, String> {
     let mut stmt = db
         .prepare(
             "SELECT id, patient_name, patient_id, modality, study_type, study_date, status,
-             raw_dictation, clinical_history, findings, impression, structured_content,
+             template_id, raw_dictation, clinical_history, findings, impression, structured_content,
              created_at, updated_at FROM reports ORDER BY created_at DESC",
         )
         .map_err(|e| e.to_string())?;
@@ -45,7 +46,7 @@ pub fn get_report(id: i64, state: State<'_, AppState>) -> Result<Report, String>
     let db = state.db.lock().map_err(|e| e.to_string())?;
     db.query_row(
         "SELECT id, patient_name, patient_id, modality, study_type, study_date, status,
-         raw_dictation, clinical_history, findings, impression, structured_content,
+         template_id, raw_dictation, clinical_history, findings, impression, structured_content,
          created_at, updated_at FROM reports WHERE id = ?1",
         params![id],
         row_to_report,
@@ -61,7 +62,7 @@ pub fn create_report(
     let db = state.db.lock().map_err(|e| e.to_string())?;
     let now = Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
 
-    // If template provided, pre-populate structured content
+    // If template provided, pre-populate structured content from template blocks
     let structured = if let Some(tid) = input.template_id {
         let tmpl: Option<Template> = db
             .query_row(
@@ -87,14 +88,15 @@ pub fn create_report(
 
     db.execute(
         "INSERT INTO reports (patient_name, patient_id, modality, study_type, study_date,
-         status, structured_content, created_at, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, 'draft', ?6, ?7, ?7)",
+         status, template_id, structured_content, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'draft', ?6, ?7, ?8, ?8)",
         params![
             input.patient_name,
             input.patient_id,
             input.modality,
             input.study_type,
             input.study_date,
+            input.template_id,
             structured,
             now,
         ],
@@ -107,7 +109,6 @@ pub fn create_report(
 }
 
 fn generate_template_content(template: &Template) -> String {
-    // Parse blocks JSON and generate headings as HTML for Tiptap
     let blocks: Vec<serde_json::Value> =
         serde_json::from_str(&template.blocks).unwrap_or_default();
     let mut html = String::new();
@@ -138,7 +139,6 @@ pub fn update_report(
     let db = state.db.lock().map_err(|e| e.to_string())?;
     let now = Utc::now().format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string();
 
-    // Dynamic update — only set provided fields
     if let Some(v) = &input.raw_dictation {
         db.execute(
             "UPDATE reports SET raw_dictation = ?1, updated_at = ?2 WHERE id = ?3",
@@ -177,6 +177,13 @@ pub fn update_report(
     if let Some(v) = &input.status {
         db.execute(
             "UPDATE reports SET status = ?1, updated_at = ?2 WHERE id = ?3",
+            params![v, now, id],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if let Some(v) = &input.template_id {
+        db.execute(
+            "UPDATE reports SET template_id = ?1, updated_at = ?2 WHERE id = ?3",
             params![v, now, id],
         )
         .map_err(|e| e.to_string())?;

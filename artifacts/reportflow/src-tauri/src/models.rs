@@ -10,6 +10,7 @@ pub struct Report {
     pub study_type: String,
     pub study_date: String,
     pub status: String,
+    pub template_id: Option<i64>,
     pub raw_dictation: Option<String>,
     pub clinical_history: Option<String>,
     pub findings: Option<String>,
@@ -39,6 +40,7 @@ pub struct UpdateReportInput {
     pub impression: Option<String>,
     pub structured_content: Option<String>,
     pub status: Option<String>,
+    pub template_id: Option<i64>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -60,6 +62,15 @@ pub struct CreateTemplateInput {
     pub modality: String,
     pub description: Option<String>,
     pub blocks: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateTemplateInput {
+    pub name: Option<String>,
+    pub modality: Option<String>,
+    pub description: Option<String>,
+    pub blocks: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]

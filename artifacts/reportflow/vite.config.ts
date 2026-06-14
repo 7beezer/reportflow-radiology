@@ -24,12 +24,21 @@ export default defineConfig(async ({ command }) => {
     );
   }
 
+  // Never load Replit dev plugins inside a Tauri build — they inject browser
+  // tooling that breaks the Tauri webview (white screen on startup).
+  const isTauriBuild =
+    process.env.TAURI_ENV_TARGET_TRIPLE !== undefined ||
+    process.env.TAURI_DEBUG !== undefined ||
+    process.env.TAURI !== undefined;
+
   return {
     base: basePath ?? "/",
     plugins: [
       react(),
       tailwindcss(),
-      ...(process.env.NODE_ENV !== "production" &&
+      ...(!isBuild &&
+      !isTauriBuild &&
+      process.env.NODE_ENV !== "production" &&
       process.env.REPL_ID !== undefined
         ? [
             (await import("@replit/vite-plugin-runtime-error-modal")).default(),

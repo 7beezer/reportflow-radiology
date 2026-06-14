@@ -69,9 +69,40 @@ pub fn create_template(
 }
 
 #[tauri::command]
+pub fn update_template(
+    id: i64,
+    input: UpdateTemplateInput,
+    state: State<'_, AppState>,
+) -> Result<Template, String> {
+    let db = state.db.lock().map_err(|e| e.to_string())?;
+    // Prevent editing system templates
+    let is_system: i64 = db
+        .query_row(
+            "SELECT is_system FROM templates WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if is_system != 0 {
+        return Err("Cannot edit system templates".to_string());
+    }
+    db.execute(
+        "UPDATE templates SET
+            name        = COALESCE(?1, name),
+            modality    = COALESCE(?2, modality),
+            description = COALESCE(?3, description),
+            blocks      = COALESCE(?4, blocks)
+         WHERE id = ?5",
+        params![input.name, input.modality, input.description, input.blocks, id],
+    )
+    .map_err(|e| e.to_string())?;
+    drop(db);
+    get_template(id, state)
+}
+
+#[tauri::command]
 pub fn delete_template(id: i64, state: State<'_, AppState>) -> Result<(), String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    // Prevent deletion of system templates
     let is_system: i64 = db
         .query_row(
             "SELECT is_system FROM templates WHERE id = ?1",

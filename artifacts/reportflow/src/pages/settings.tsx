@@ -11,8 +11,9 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import {
-  Save, Loader2, Eye, EyeOff, Upload, X, Pen, Trash2,
+  Save, Loader2, Eye, EyeOff, Upload, X, Pen, Trash2, Check,
 } from "lucide-react";
+import { HEADER_THEMES, type HeaderStyle } from "@/lib/pdf-export";
 import SignatureCanvas from "react-signature-canvas";
 import type ReactSignatureCanvas from "react-signature-canvas";
 
@@ -38,6 +39,9 @@ export default function Settings() {
   const [defaultModel, setDefaultModel] = useState("meta-llama/llama-3.3-70b-instruct:free");
   const [showApiKey, setShowApiKey] = useState(false);
 
+  // Header style (stored in localStorage)
+  const [headerStyle, setHeaderStyle] = useState<HeaderStyle>("classic-blue");
+
   // Header image (stored in localStorage as base64)
   const [headerImage, setHeaderImage] = useState<string | null>(null);
   const headerInputRef = useRef<HTMLInputElement>(null);
@@ -59,6 +63,8 @@ export default function Settings() {
     // Load from localStorage
     setHeaderImage(localStorage.getItem("reportflow:headerImage"));
     setSignature(localStorage.getItem("reportflow:signature"));
+    const storedStyle = localStorage.getItem("reportflow:headerStyle") as HeaderStyle | null;
+    if (storedStyle && storedStyle in HEADER_THEMES) setHeaderStyle(storedStyle);
   }, [settings]);
 
   const handleSaveProfile = () => {
@@ -67,6 +73,14 @@ export default function Settings() {
 
   const handleSaveAI = () => {
     updateMut.mutate({ openrouterApiKey, defaultModel });
+  };
+
+  // ── Header style ──────────────────────────────────────────────────────────
+
+  const handleHeaderStyleChange = (style: HeaderStyle) => {
+    setHeaderStyle(style);
+    localStorage.setItem("reportflow:headerStyle", style);
+    toast.success(`Header style set to "${HEADER_THEMES[style].label}"`);
   };
 
   // ── Header image handlers ──────────────────────────────────────────────────
@@ -172,6 +186,44 @@ export default function Settings() {
 
         {/* ── Branding ────────────────────────────────────────────────────── */}
         <TabsContent value="branding" className="space-y-6">
+          {/* Header Style Picker */}
+          <Card>
+            <CardHeader>
+              <CardTitle>Report Header Style</CardTitle>
+              <CardDescription>
+                Choose the colour theme for the header bar on exported reports and PDFs.
+                Applied globally — affects all reports immediately.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {(Object.entries(HEADER_THEMES) as [HeaderStyle, typeof HEADER_THEMES[HeaderStyle]][]).map(([key, theme]) => {
+                  const isSelected = headerStyle === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => handleHeaderStyleChange(key)}
+                      className={`relative rounded-lg overflow-hidden border-2 transition-all text-left ${
+                        isSelected ? "border-primary shadow-md ring-2 ring-primary/20" : "border-border hover:border-primary/40"
+                      }`}
+                    >
+                      {/* Preview of the header */}
+                      <div className={`px-3 py-2 ${theme.htmlClass}`}>
+                        <p className={`text-xs font-bold truncate ${theme.titleClass}`}>Radiology Report</p>
+                        <p className={`text-[10px] truncate ${theme.subtitleClass}`}>CT — Chest</p>
+                      </div>
+                      <div className="bg-card px-3 py-1.5 flex items-center justify-between">
+                        <span className="text-xs font-medium text-foreground">{theme.label}</span>
+                        {isSelected && <Check className="h-3 w-3 text-primary" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </CardContent>
+          </Card>
+
           {/* Hospital header image */}
           <Card>
             <CardHeader>

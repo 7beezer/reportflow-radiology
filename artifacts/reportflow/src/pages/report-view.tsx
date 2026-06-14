@@ -7,7 +7,7 @@ import { Separator } from "@/components/ui/separator";
 import { ArrowLeft, FileEdit, Loader2, FileText, Download } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
-import { downloadReportPDF } from "@/lib/pdf-export";
+import { downloadReportPDF, getHeaderStyle, HEADER_THEMES } from "@/lib/pdf-export";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -32,9 +32,11 @@ export default function ReportView() {
     queryFn: getTemplates,
   });
 
-  // Read header image and signature from localStorage
+  // Read header image, signature, and header style from localStorage
   const headerImage = localStorage.getItem("reportflow:headerImage") || undefined;
   const signature = localStorage.getItem("reportflow:signature") || undefined;
+  const headerStyle = getHeaderStyle();
+  const theme = HEADER_THEMES[headerStyle];
 
   const activeTemplate = report?.templateId != null
     ? templates?.find(t => t.id === report.templateId) ?? null
@@ -65,7 +67,7 @@ export default function ReportView() {
     if (!report || !settings) return;
     setExporting(true);
     try {
-      await downloadReportPDF(report, settings, headerImage, signature, activeTemplate?.blocks ?? null);
+      await downloadReportPDF(report, settings, headerImage, signature, activeTemplate?.blocks ?? null, headerStyle);
       toast.success("PDF exported");
     } catch (err) {
       toast.error(`PDF export failed: ${err}`);
@@ -150,33 +152,35 @@ export default function ReportView() {
             </div>
           )}
 
-          {/* Subdued header bar — neutral to work with any custom hospital header */}
-          <div className="bg-slate-50 border-b border-slate-200 px-8 py-6 text-slate-900">
-            <div className="flex items-start justify-between">
-              <div>
-                <h2 className="text-lg font-bold tracking-tight text-slate-900">Radiology Report</h2>
-                <p className="text-slate-500 text-sm mt-0.5">
-                  {report.modality} — {report.studyType}
-                </p>
-                {clinicName && (
-                  <p className="text-slate-400 text-xs mt-1">{clinicName}</p>
-                )}
-              </div>
-              <div className="text-right">
-                <Badge
-                  variant="secondary"
-                  className={cn(
-                    "text-xs font-semibold capitalize",
-                    report.status === "finalized"
-                      ? "bg-green-50 text-green-700 border-green-200"
-                      : "bg-slate-100 text-slate-600 border-slate-200"
+          {/* Header bar — styled by user's global header style preference */}
+          {!theme.minimal && (
+            <div className={cn("px-8 py-6", theme.htmlClass)}>
+              <div className="flex items-start justify-between">
+                <div>
+                  <h2 className={cn("text-lg font-bold tracking-tight", theme.titleClass)}>Radiology Report</h2>
+                  <p className={cn("text-sm mt-0.5", theme.subtitleClass)}>
+                    {report.modality} — {report.studyType}
+                  </p>
+                  {clinicName && (
+                    <p className={cn("text-xs mt-1", theme.subtitleClass)}>{clinicName}</p>
                   )}
-                >
-                  {report.status}
-                </Badge>
+                </div>
+                <div className="text-right">
+                  <Badge
+                    variant="secondary"
+                    className={cn(
+                      "text-xs font-semibold capitalize",
+                      report.status === "finalized"
+                        ? theme.badgeTextFinalized
+                        : theme.badgeTextDraft
+                    )}
+                  >
+                    {report.status}
+                  </Badge>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           <div className="px-8 py-6 space-y-6">
             {/* Patient info */}

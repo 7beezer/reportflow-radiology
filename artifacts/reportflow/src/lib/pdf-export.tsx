@@ -18,44 +18,213 @@ Font.register({
   ],
 });
 
+// ── Header style themes ────────────────────────────────────────────────────────
+
+export type HeaderStyle = "classic-blue" | "slate" | "forest" | "crimson" | "minimal";
+
+export interface HeaderTheme {
+  label: string;
+  /** CSS class for the HTML report-view header */
+  htmlClass: string;
+  titleClass: string;
+  subtitleClass: string;
+  badgeClass: string;
+  badgeTextFinalized: string;
+  badgeTextDraft: string;
+  /** PDF colours */
+  pdfBg: string;
+  pdfText: string;
+  pdfSubtitle: string;
+  pdfBorderBottom?: string;
+  pdfBadgeBg: string;
+  pdfBadgeText: string;
+  /** If true, suppress the header bar entirely (show only optional hospital image) */
+  minimal?: boolean;
+}
+
+export const HEADER_THEMES: Record<HeaderStyle, HeaderTheme> = {
+  "classic-blue": {
+    label: "Classic Blue",
+    htmlClass: "bg-[#0f5099] text-white",
+    titleClass: "text-white",
+    subtitleClass: "text-white/75",
+    badgeClass: "bg-white/20 text-white border-white/30",
+    badgeTextFinalized: "bg-green-500/20 text-green-100 border-green-400/30",
+    badgeTextDraft: "bg-white/20 text-white border-white/30",
+    pdfBg: "#0f5099",
+    pdfText: "#ffffff",
+    pdfSubtitle: "rgba(255,255,255,0.75)",
+    pdfBadgeBg: "rgba(255,255,255,0.18)",
+    pdfBadgeText: "#ffffff",
+  },
+  "slate": {
+    label: "Slate",
+    htmlClass: "bg-slate-50 border-b border-slate-200",
+    titleClass: "text-slate-900",
+    subtitleClass: "text-slate-500",
+    badgeClass: "bg-slate-100 text-slate-600 border-slate-200",
+    badgeTextFinalized: "bg-green-50 text-green-700 border-green-200",
+    badgeTextDraft: "bg-slate-100 text-slate-600 border-slate-200",
+    pdfBg: "#f8fafc",
+    pdfText: "#1e293b",
+    pdfSubtitle: "#64748b",
+    pdfBorderBottom: "#e2e8f0",
+    pdfBadgeBg: "#e2e8f0",
+    pdfBadgeText: "#475569",
+  },
+  "forest": {
+    label: "Forest",
+    htmlClass: "bg-emerald-900 text-white",
+    titleClass: "text-white",
+    subtitleClass: "text-white/75",
+    badgeClass: "bg-white/20 text-white border-white/30",
+    badgeTextFinalized: "bg-green-400/20 text-green-100 border-green-400/30",
+    badgeTextDraft: "bg-white/20 text-white border-white/30",
+    pdfBg: "#064e3b",
+    pdfText: "#ffffff",
+    pdfSubtitle: "rgba(255,255,255,0.75)",
+    pdfBadgeBg: "rgba(255,255,255,0.15)",
+    pdfBadgeText: "#ffffff",
+  },
+  "crimson": {
+    label: "Crimson",
+    htmlClass: "bg-red-900 text-white",
+    titleClass: "text-white",
+    subtitleClass: "text-white/75",
+    badgeClass: "bg-white/20 text-white border-white/30",
+    badgeTextFinalized: "bg-pink-400/20 text-pink-100 border-pink-400/30",
+    badgeTextDraft: "bg-white/20 text-white border-white/30",
+    pdfBg: "#7f1d1d",
+    pdfText: "#ffffff",
+    pdfSubtitle: "rgba(255,255,255,0.75)",
+    pdfBadgeBg: "rgba(255,255,255,0.15)",
+    pdfBadgeText: "#ffffff",
+  },
+  "minimal": {
+    label: "Minimal",
+    htmlClass: "border-b border-slate-100",
+    titleClass: "text-slate-900",
+    subtitleClass: "text-slate-400",
+    badgeClass: "bg-slate-50 text-slate-500 border-slate-200",
+    badgeTextFinalized: "bg-green-50 text-green-600 border-green-200",
+    badgeTextDraft: "bg-slate-50 text-slate-500 border-slate-200",
+    pdfBg: "transparent",
+    pdfText: "#1e293b",
+    pdfSubtitle: "#94a3b8",
+    pdfBorderBottom: "#f1f5f9",
+    pdfBadgeBg: "#f1f5f9",
+    pdfBadgeText: "#64748b",
+    minimal: true,
+  },
+};
+
+export function getHeaderStyle(): HeaderStyle {
+  const stored = localStorage.getItem("reportflow:headerStyle") as HeaderStyle | null;
+  if (stored && stored in HEADER_THEMES) return stored;
+  return "classic-blue";
+}
+
+// ── Colours & Styles ───────────────────────────────────────────────────────────
+
 const C = {
   primary: "#0f5099",
-  headerBg: "#f8fafc",
-  headerBorder: "#e2e8f0",
-  headerText: "#1e293b",
-  headerMuted: "#64748b",
-  sectionTitle: "#0f5099",
   border: "#e2e8f0",
   muted: "#64748b",
   text: "#1e293b",
   impressionBg: "#eff6ff",
   impressionBorder: "#bfdbfe",
+  sectionTitle: "#0f5099",
   subheading: "#374151",
 };
 
+// Page gets the horizontal padding so it applies to ALL pages (including page 2+)
+const PAGE_PAD = 36;
+
 const S = StyleSheet.create({
-  page: { fontFamily: "Helvetica", fontSize: 10, color: C.text, backgroundColor: "#ffffff", paddingBottom: 40 },
-  headerImage: { width: "100%", maxHeight: 100, objectFit: "contain", objectPosition: "center" },
-  headerBar: { backgroundColor: C.headerBg, borderBottomWidth: 1, borderBottomColor: C.headerBorder, paddingHorizontal: 36, paddingVertical: 16, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
-  headerTitle: { fontSize: 16, fontWeight: "bold", color: C.headerText, letterSpacing: 0.5 },
-  headerSubtitle: { fontSize: 10, color: C.headerMuted, marginTop: 2 },
-  headerBadge: { backgroundColor: "#e2e8f0", borderRadius: 4, paddingHorizontal: 8, paddingVertical: 3, marginTop: 2 },
-  headerBadgeText: { fontSize: 9, color: C.headerMuted, textTransform: "uppercase", letterSpacing: 0.5 },
-  body: { paddingHorizontal: 36, paddingTop: 24 },
-  patientGrid: { flexDirection: "row", flexWrap: "wrap", marginBottom: 20, borderBottomWidth: 1, borderBottomColor: C.border, paddingBottom: 16 },
+  page: {
+    fontFamily: "Helvetica",
+    fontSize: 10,
+    color: C.text,
+    backgroundColor: "#ffffff",
+    paddingHorizontal: PAGE_PAD,
+    paddingBottom: 48,
+  },
+  // Full-bleed: escape page padding with negative margins
+  headerImage: {
+    width: "auto",
+    maxHeight: 100,
+    objectFit: "contain",
+    objectPosition: "center",
+    marginLeft: -PAGE_PAD,
+    marginRight: -PAGE_PAD,
+  },
+  headerBar: {
+    paddingHorizontal: PAGE_PAD,
+    paddingVertical: 16,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginLeft: -PAGE_PAD,
+    marginRight: -PAGE_PAD,
+  },
+  headerTitle: { fontSize: 16, fontWeight: "bold", letterSpacing: 0.5 },
+  headerSubtitle: { fontSize: 10, marginTop: 2 },
+  headerBadge: { borderRadius: 4, paddingHorizontal: 8, paddingVertical: 3, marginTop: 2 },
+  headerBadgeText: { fontSize: 9, textTransform: "uppercase", letterSpacing: 0.5 },
+  body: { paddingTop: 24 },
+  patientGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    marginBottom: 20,
+    borderBottomWidth: 1,
+    borderBottomColor: C.border,
+    paddingBottom: 16,
+  },
   patientCell: { width: "50%", marginBottom: 10 },
   cellLabel: { fontSize: 8, color: C.muted, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 2 },
   cellValue: { fontSize: 10, fontWeight: "bold", color: C.text },
   section: { marginBottom: 16 },
-  sectionTitle: { fontSize: 8, color: C.sectionTitle, textTransform: "uppercase", letterSpacing: 1.2, fontWeight: "bold", marginBottom: 5, paddingBottom: 4, borderBottomWidth: 1.5, borderBottomColor: C.sectionTitle },
+  sectionTitle: {
+    fontSize: 8,
+    color: C.sectionTitle,
+    textTransform: "uppercase",
+    letterSpacing: 1.2,
+    fontWeight: "bold",
+    marginBottom: 5,
+    paddingBottom: 4,
+    borderBottomWidth: 1.5,
+    borderBottomColor: C.sectionTitle,
+  },
   subTitle: { fontSize: 9, fontWeight: "bold", color: C.subheading, marginTop: 6, marginBottom: 2 },
   sectionText: { fontSize: 10, lineHeight: 1.6, color: C.text },
   bulletRow: { flexDirection: "row", marginBottom: 2 },
   bullet: { fontSize: 10, color: C.text, width: 14 },
   bulletText: { fontSize: 10, lineHeight: 1.6, color: C.text, flex: 1 },
-  impressionBox: { backgroundColor: C.impressionBg, borderLeftWidth: 3, borderLeftColor: C.primary, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 4 },
-  impressionTitle: { fontSize: 8, color: C.primary, textTransform: "uppercase", letterSpacing: 1.2, fontWeight: "bold", marginBottom: 5 },
-  footer: { marginTop: 24, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-end", borderTopWidth: 1, borderTopColor: C.border, paddingTop: 16 },
+  impressionBox: {
+    backgroundColor: C.impressionBg,
+    borderLeftWidth: 3,
+    borderLeftColor: C.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 4,
+  },
+  impressionTitle: {
+    fontSize: 8,
+    color: C.primary,
+    textTransform: "uppercase",
+    letterSpacing: 1.2,
+    fontWeight: "bold",
+    marginBottom: 5,
+  },
+  footer: {
+    marginTop: 24,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-end",
+    borderTopWidth: 1,
+    borderTopColor: C.border,
+    paddingTop: 16,
+  },
   signatureBlock: { alignItems: "flex-start" },
   signatureImage: { height: 50, maxWidth: 180, objectFit: "contain", marginBottom: 4 },
   signatureName: { fontSize: 10, fontWeight: "bold", color: C.text },
@@ -63,7 +232,8 @@ const S = StyleSheet.create({
   footerRight: { alignItems: "flex-end" },
   footerDate: { fontSize: 9, color: C.muted },
   watermark: { fontSize: 9, color: "#16a34a", fontWeight: "bold" },
-  pageNumber: { position: "absolute", bottom: 18, right: 36, fontSize: 8, color: C.muted },
+  // page number: right: 0 because page already has paddingHorizontal
+  pageNumber: { position: "absolute", bottom: 18, right: 0, fontSize: 8, color: C.muted },
 });
 
 // ── HTML parsing ──────────────────────────────────────────────────────────────
@@ -76,11 +246,9 @@ interface HtmlNode {
 function parseHtmlToNodes(html: string): HtmlNode[] {
   const nodes: HtmlNode[] = [];
 
-  // Strip inline formatting tags (strong, em, b, i, u, span, mark, code) — keep their text
-  // This prevents mid-sentence line breaks caused by inline tags splitting text nodes in the PDF
+  // Strip inline formatting tags — keep their text content
   const deformatted = html.replace(/<\/?(strong|em|b|i|u|s|mark|code|span)[^>]*>/gi, "");
 
-  // Normalize block-level endings to newlines / sentinels
   const clean = deformatted
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/p>/gi, "\n")
@@ -92,7 +260,6 @@ function parseHtmlToNodes(html: string): HtmlNode[] {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">");
 
-  // Split into structural tokens: h2, h3, li, and strip remaining tags
   const tokenRe = /<(h2|h3)[^>]*>([\s\S]*?)<\/\1>|<li[^>]*>([\s\S]*?)__ENDLI__|<[^>]+>/gi;
   let last = 0;
   let m: RegExpExecArray | null;
@@ -127,15 +294,9 @@ function parseSections(html: string): Section[] {
   return sections;
 }
 
-function textOf(nodes: HtmlNode[]): string {
-  return nodes.map(n => n.content).join("\n").trim() || "Not provided.";
-}
-
 function renderSectionBody(nodes: HtmlNode[], subTitleStyle: typeof S.subTitle = S.subTitle) {
   if (nodes.length === 0) return <Text style={S.sectionText}>Not provided.</Text>;
 
-  // Render nodes with proper text grouping — merge adjacent text nodes into one
-  // paragraph, but split on double-newlines to preserve paragraph breaks.
   const rendered: React.ReactNode[] = [];
   let textBuffer: string[] = [];
 
@@ -178,7 +339,7 @@ function formatDate(dateStr: string): string {
   catch { return dateStr; }
 }
 
-// ── PDF Document ──────────────────────────────────────────────────────────────
+// ── Template style overrides ──────────────────────────────────────────────────
 
 interface TemplateStyleOverrides {
   h2Color?: string; h2Bold?: boolean; h2Italic?: boolean; h2Underline?: boolean; h2AllCaps?: boolean;
@@ -206,18 +367,23 @@ function parseTemplateOverrides(blocks: string): TemplateStyleOverrides | null {
   } catch { return null; }
 }
 
+// ── PDF Document ──────────────────────────────────────────────────────────────
+
 interface ReportPDFProps {
-  report: Report; settings: Settings;
-  headerImage?: string | null; signature?: string | null;
+  report: Report;
+  settings: Settings;
+  headerImage?: string | null;
+  signature?: string | null;
   templateOverrides?: TemplateStyleOverrides | null;
+  headerStyle?: HeaderStyle;
 }
 
-function ReportPDFDoc({ report, settings, headerImage, signature, templateOverrides }: ReportPDFProps) {
+function ReportPDFDoc({ report, settings, headerImage, signature, templateOverrides, headerStyle = "classic-blue" }: ReportPDFProps) {
+  const theme = HEADER_THEMES[headerStyle];
   const clinicName = settings.clinicName || "Radiology Department";
   const radiologistName = settings.radiologistName || "";
   const credentials = settings.radiologistCredentials || "";
 
-  // Build dynamic styles from template overrides
   const sectionTitleStyle = (templateOverrides ? {
     ...S.sectionTitle,
     color: templateOverrides.h2Color || C.sectionTitle,
@@ -237,7 +403,6 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
     textTransform: templateOverrides.h3AllCaps ? "uppercase" : "none",
   } : S.subTitle) as typeof S.subTitle;
 
-  // Parse HTML structured content into labelled sections
   const sections = report.structuredContent
     ? parseSections(report.structuredContent)
     : [
@@ -246,30 +411,40 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
       { heading: "Impression", nodes: [{ type: "text" as const, content: report.impression || "Not provided." }] },
     ];
 
-  // Find impression section for special rendering
   const impressionSection = sections.find(s => /impression/i.test(s.heading));
   const mainSections = sections.filter(s => !/impression/i.test(s.heading));
+
+  const headerBarStyle = {
+    ...S.headerBar,
+    backgroundColor: theme.pdfBg,
+    ...(theme.pdfBorderBottom ? { borderBottomWidth: 1, borderBottomColor: theme.pdfBorderBottom } : {}),
+  };
+  const titleStyle = { ...S.headerTitle, color: theme.pdfText };
+  const subtitleStyle = { ...S.headerSubtitle, color: theme.pdfSubtitle };
+  const badgeStyle = { ...S.headerBadge, backgroundColor: theme.pdfBadgeBg };
+  const badgeTextStyle = { ...S.headerBadgeText, color: theme.pdfBadgeText };
 
   return (
     <Document title={`Radiology Report — ${report.patientName}`} author={radiologistName} creator="ReportFlow Radiology">
       <Page size="A4" style={S.page}>
         {headerImage && <Image src={headerImage} style={S.headerImage} />}
 
-        <View style={S.headerBar}>
-          <View>
-            <Text style={S.headerTitle}>Radiology Report</Text>
-            <Text style={S.headerSubtitle}>{report.modality} — {report.studyType}</Text>
-          </View>
-          <View>
-            <Text style={S.headerSubtitle}>{clinicName}</Text>
-            <View style={S.headerBadge}>
-              <Text style={S.headerBadgeText}>{report.status}</Text>
+        {!theme.minimal && (
+          <View style={headerBarStyle}>
+            <View>
+              <Text style={titleStyle}>Radiology Report</Text>
+              <Text style={subtitleStyle}>{report.modality} — {report.studyType}</Text>
+            </View>
+            <View>
+              <Text style={subtitleStyle}>{clinicName}</Text>
+              <View style={badgeStyle}>
+                <Text style={badgeTextStyle}>{report.status}</Text>
+              </View>
             </View>
           </View>
-        </View>
+        )}
 
         <View style={S.body}>
-          {/* Patient grid */}
           <View style={S.patientGrid}>
             {[
               { label: "Patient Name", value: report.patientName },
@@ -286,7 +461,6 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
             ))}
           </View>
 
-          {/* Main sections */}
           {mainSections.map((sec) => (
             <View key={sec.heading} style={S.section}>
               <Text style={sectionTitleStyle}>{sec.heading.toUpperCase()}</Text>
@@ -294,7 +468,6 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
             </View>
           ))}
 
-          {/* Impression — highlighted box, kept together on one page */}
           {impressionSection && (
             <View style={[S.section, S.impressionBox]} wrap={false}>
               <Text style={S.impressionTitle}>{impressionSection.heading.toUpperCase()}</Text>
@@ -302,7 +475,6 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
             </View>
           )}
 
-          {/* Footer */}
           <View style={S.footer}>
             <View style={S.signatureBlock}>
               {signature && <Image src={signature} style={S.signatureImage} />}
@@ -327,12 +499,25 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
 }
 
 export async function downloadReportPDF(
-  report: Report, settings: Settings,
-  headerImage?: string | null, signature?: string | null,
+  report: Report,
+  settings: Settings,
+  headerImage?: string | null,
+  signature?: string | null,
   templateBlocks?: string | null,
+  headerStyle?: HeaderStyle,
 ): Promise<void> {
   const templateOverrides = templateBlocks ? parseTemplateOverrides(templateBlocks) : null;
-  const blob = await pdf(<ReportPDFDoc report={report} settings={settings} headerImage={headerImage} signature={signature} templateOverrides={templateOverrides} />).toBlob();
+  const resolvedStyle = headerStyle ?? getHeaderStyle();
+  const blob = await pdf(
+    <ReportPDFDoc
+      report={report}
+      settings={settings}
+      headerImage={headerImage}
+      signature={signature}
+      templateOverrides={templateOverrides}
+      headerStyle={resolvedStyle}
+    />
+  ).toBlob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

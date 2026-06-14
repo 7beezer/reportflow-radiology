@@ -1,4 +1,5 @@
-import { Component, ReactNode } from "react";
+import { Component, ReactNode, useEffect } from "react";
+import { isTauri } from "@/lib/backend";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
@@ -72,11 +73,23 @@ function Router() {
   );
 }
 
+function TauriSetup() {
+  useEffect(() => {
+    if (!isTauri()) return;
+    // Disable browser context menu so the desktop app feels native
+    const handler = (e: MouseEvent) => e.preventDefault();
+    document.addEventListener("contextmenu", handler);
+    return () => document.removeEventListener("contextmenu", handler);
+  }, []);
+  return null;
+}
+
 function App() {
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
+          <TauriSetup />
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <AppLayout>
               <Router />

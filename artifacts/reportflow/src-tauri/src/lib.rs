@@ -34,6 +34,7 @@ pub fn run() {
             commands::templates::get_templates,
             commands::templates::get_template,
             commands::templates::create_template,
+            commands::templates::update_template,
             commands::templates::delete_template,
             // Settings
             commands::settings::get_settings,

@@ -1,2 +1,5 @@
 - [Tiptap setContent API](tiptap-setcontent.md) — second arg is SetContentOptions, not a boolean; omit it for default behavior.
 - [Tauri dual-mode backend pattern](tauri-dual-mode.md) — isTauri() detects window.__TAURI__; all data calls routed through src/lib/backend.ts abstraction.
+- [PDF page margins across pages](pdf-page-margins.md) — paddingHorizontal must be on the Page element, not a body View; full-bleed elements use marginLeft/marginRight: -PAGE_PAD to escape.
+- [Tauri white screen / Replit plugins](tauri-replit-plugins.md) — check TAURI_ENV_TARGET_TRIPLE/TAURI_DEBUG before loading Replit vite plugins; they break the Tauri webview.
+- [Tauri schema migrations](tauri-schema-migrations.md) — use ALTER TABLE ... ADD COLUMN wrapped in let _ = to safely add columns to existing SQLite DBs; CREATE TABLE IF NOT EXISTS handles fresh installs.
