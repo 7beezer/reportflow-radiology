@@ -4,6 +4,7 @@
  * Parses the HTML structured content to extract sections cleanly.
  */
 
+import React from "react";
 import {
   Document, Font, Image, Page, StyleSheet, Text, View, pdf,
 } from "@react-pdf/renderer";
@@ -72,8 +73,13 @@ interface HtmlNode {
 
 function parseHtmlToNodes(html: string): HtmlNode[] {
   const nodes: HtmlNode[] = [];
-  // Normalize
-  const clean = html
+
+  // Strip inline formatting tags (strong, em, b, i, u, span, mark, code) — keep their text
+  // This prevents mid-sentence line breaks caused by inline tags splitting text nodes in the PDF
+  const deformatted = html.replace(/<\/?(strong|em|b|i|u|s|mark|code|span)[^>]*>/gi, "");
+
+  // Normalize block-level endings to newlines / sentinels
+  const clean = deformatted
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/p>/gi, "\n")
     .replace(/<\/li>/gi, "__ENDLI__")
@@ -84,7 +90,7 @@ function parseHtmlToNodes(html: string): HtmlNode[] {
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">");
 
-  // Split into tokens: h2, h3, li, and remaining text chunks
+  // Split into structural tokens: h2, h3, li, and strip remaining tags
   const tokenRe = /<(h2|h3)[^>]*>([\s\S]*?)<\/\1>|<li[^>]*>([\s\S]*?)__ENDLI__|<[^>]+>/gi;
   let last = 0;
   let m: RegExpExecArray | null;
@@ -125,22 +131,40 @@ function textOf(nodes: HtmlNode[]): string {
 
 function renderSectionBody(nodes: HtmlNode[], subTitleStyle: typeof S.subTitle = S.subTitle) {
   if (nodes.length === 0) return <Text style={S.sectionText}>Not provided.</Text>;
-  return (
-    <>
-      {nodes.map((n, i) => {
-        if (n.type === "h3") return <Text key={i} style={subTitleStyle}>{n.content}</Text>;
-        if (n.type === "li") return (
-          <View key={i} style={S.bulletRow}>
-            <Text style={S.bullet}>•</Text>
-            <Text style={S.bulletText}>{n.content}</Text>
-          </View>
-        );
-        return n.content.split("\n").filter(l => l.trim()).map((line, j) => (
-          <Text key={`${i}-${j}`} style={S.sectionText}>{line}</Text>
-        ));
-      })}
-    </>
-  );
+
+  // Merge consecutive text/li nodes between h3 headings into grouped blocks
+  // to avoid orphaned short lines from previously bold-wrapped inline text
+  const rendered: React.ReactNode[] = [];
+  let textBuffer: string[] = [];
+
+  const flushBuffer = (key: string) => {
+    if (textBuffer.length === 0) return;
+    const combined = textBuffer.join(" ").replace(/\s+/g, " ").trim();
+    if (combined) rendered.push(<Text key={key} style={S.sectionText}>{combined}</Text>);
+    textBuffer = [];
+  };
+
+  nodes.forEach((n, i) => {
+    if (n.type === "h3") {
+      flushBuffer(`buf-${i}`);
+      rendered.push(<Text key={i} style={subTitleStyle}>{n.content}</Text>);
+    } else if (n.type === "li") {
+      flushBuffer(`buf-${i}`);
+      rendered.push(
+        <View key={i} style={S.bulletRow}>
+          <Text style={S.bullet}>•</Text>
+          <Text style={S.bulletText}>{n.content}</Text>
+        </View>
+      );
+    } else {
+      // text node — split by newline and push each non-empty line as its own paragraph
+      const lines = n.content.split("\n").map(l => l.trim()).filter(Boolean);
+      lines.forEach(line => textBuffer.push(line));
+    }
+  });
+  flushBuffer("buf-end");
+
+  return <>{rendered}</>;
 }
 
 function formatDate(dateStr: string): string {
@@ -264,9 +288,9 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
             </View>
           ))}
 
-          {/* Impression — highlighted box */}
+          {/* Impression — highlighted box, kept together on one page */}
           {impressionSection && (
-            <View style={[S.section, S.impressionBox]}>
+            <View style={[S.section, S.impressionBox]} wrap={false}>
               <Text style={S.impressionTitle}>{impressionSection.heading.toUpperCase()}</Text>
               {renderSectionBody(impressionSection.nodes, subTitleStyle)}
             </View>

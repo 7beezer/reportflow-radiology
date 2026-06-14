@@ -58,12 +58,14 @@ Return ONLY valid JSON — no markdown fences, no explanation:
   "clinicalHistory": "plain text — clinical indication / history",
   "findings": "plain text — detailed imaging findings by system/organ",
   "impression": "plain text — numbered clinical impressions by significance",
-  "structuredContent": "HTML string. Rules: use ONLY <h2> for section headings (Clinical History, Findings, Impression), <h3> for organ/system sub-headings inside Findings, <p> for paragraphs, <ul><li> for lists, <strong> for key terms. No inline styles. Example: <h2>Clinical History</h2><p>Abdominal pain.</p><h2>Findings</h2><h3>Liver</h3><p>Normal.</p><h2>Impression</h2><p>1. No acute findings.</p>"
+  "structuredContent": "HTML string. Rules: use ONLY <h2> for section headings (Clinical History, Findings, Impression), <h3> for organ/system sub-headings inside Findings, <p> for paragraphs, <ul><li> for lists. NO <strong>, NO <em>, NO <b>, NO <i>, NO inline styles. Plain text only inside tags. Example: <h2>Clinical History</h2><p>Abdominal pain.</p><h2>Findings</h2><h3>Liver</h3><p>Normal.</p><h2>Impression</h2><p>1. No acute findings.</p>"
 }
 
 Rules:
-- clinicalHistory/findings/impression are plain text (no HTML).
+- clinicalHistory/findings/impression are plain text (no HTML, no bold, no italic).
 - structuredContent MUST start with a <h2> tag, every section MUST have a <h2> heading.
+- Do NOT use bold, italic, or any inline text formatting anywhere.
+- Clean up speech artifacts: remove filler words (uh, um, uh-huh, you know, like), fix obvious misspellings, fix run-on sentences, but preserve all clinical content and the radiologist's own word choices.
 - Use standard radiology terminology. Number impression items (1. 2. 3.).
 - If a section is not in the dictation, write "Not provided." for it.${templateContext}`;
 

@@ -59,8 +59,14 @@ pub async fn structure_report(
   "structuredContent": "string — full formatted report as HTML with proper h2/h3/p tags, suitable for a rich text editor"
 }}
 
-For structuredContent, use HTML like: <h2>Clinical History</h2><p>...</p><h2>Findings</h2><p>...</p><h2>Impression</h2><p>...</p>
-Be precise, professional, and use standard radiology terminology. If a section is not mentioned in the dictation, write 'Not provided.' for that section.{}"#,
+For structuredContent, use ONLY these tags: <h2> for section headings, <h3> for organ/system sub-headings, <p> for paragraphs, <ul><li> for lists. Do NOT use <strong>, <em>, <b>, <i>, or any inline formatting. Plain text only inside tags.
+Rules:
+- clinicalHistory/findings/impression are plain text (no HTML, no bold, no italic).
+- Do NOT use bold, italic, or any inline text formatting anywhere.
+- Clean up speech artifacts: remove filler words (uh, um, uh-huh, you know, like), fix obvious misspellings, fix run-on sentences, but preserve all clinical content and the radiologist's own word choices.
+- Be precise, professional, and use standard radiology terminology.
+- Number impression items (1. 2. 3.).
+- If a section is not mentioned in the dictation, write 'Not provided.' for that section.{}"#,
         template_context
     );
 
