@@ -1,0 +1,73 @@
+Yes, you can compile a Tauri application on Linux for Windows. However, because Tauri requires native system libraries and toolchains, direct cross-compilation is complex and officially recommended only as a last resort.The Recommended Route: GitHub ActionsInstead of struggling with local Linux cross-compilation toolchains, the Tauri team strongly recommends utilizing a CI/CD pipeline like GitHub Actions. Using this workflow Tauri Action generates your Windows (.exe or .msi), macOS, and Linux builds simultaneously for every release.Local Compilation (with NSIS)If you prefer building locally on a Linux host, you can generate a Windows NSIS installer. Because Tauri natively targets the MSVC Windows toolchain, setting this up on Linux involves specific configuration:Install the mingw-w64 toolchain to allow your Linux Rust compiler to target Windows binaries.Install llvm and lld (e.g., via apt install llvm lld clang on Ubuntu/Debian) since the default Microsoft linker does not run on Linux.Configure the Windows target using rustup:bashrustup target add x86_64-pc-windows-msvc
+Use code with caution.Update tauri.conf.json in your src-tauri folder to build for NSIS:json"bundle": {
+  "targets": ["nsis"]
+}
+Use code with caution.Build the application:bashnpm run tauri build --target x86_64-pc-windows-msvc
+Use code with caution.Note: You cannot natively sign Windows installers locally on Linux without using complex external tools, which is why CI/CD is heavily preferred.If you'd like, let me know:What front-end framework you are using (React, Vue, Svelte, etc.)If you need help writing a CI/CD configuration for your repositoryIf you prefer to set up a Windows Virtual Machine insteadI can provide step-by-step instructions for the setup that best fits your workflow.10 sitesCross-Platform Compilation | Tauri v1Tauri GitHub Action​ Tauri Action leverages GitHub Actions to simultaneously build your application as a Tauri native binary for m...Tauri 2.0Cross-Platform Compilation | Tauri v1Tauri relies heavily on native libraries and toolchains, so meaningful cross-compilation is not possible at the current moment. Th...Tauri 2.0Windows Installer - TauriBuilding MSI packages ( "targets": "msi" or "targets": "all" in tauri. conf. json ) requires the VBSCRIPT optional feature to be e...Tauri 2.0Windows Installer - TauriInstall LLVM and the LLD Linker ... Since the default Microsoft linker only works on Windows we will also need to install a new li...Tauri 2.0Show allYou said: raect n rust obvsSince you are using React and Rust, the absolute easiest way to compile a Windows binary on Linux is by using GitHub Actions. This bypasses local Linux linker limitations and produces signed .msi and .exe installers seamlessly.Here is the exact production-ready setup for your stack.1. The GitHub Actions WorkflowCreate a file at .github/workflows/release.yml in your project root. This pipeline uses the official Tauri Action to spin up a native Windows runner, compile your Rust code, build your React frontend, and attach the assets to a GitHub release.yamlname: Release CI
+
+on:
+  push:
+    tags:
+      - 'v*' # Triggers workflow when you push a version tag like v1.0.0
+
+jobs:
+  release:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        # Runs natively on Windows to guarantee clean compilation
+        platform: [windows-latest]
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-size: 'lts/*'
+          cache: 'npm' # Change to yarn or pnpm if applicable
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Frontend Dependencies
+        run: npm install # Change to yarn install or pnpm install if needed
+
+      - name: Build Tauri App
+        uses: tauri-apps/tauri-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: 'App ${{ github.ref_name }}'
+          releaseBody: 'Automated release for version ${{ github.ref_name }}'
+          releaseDraft: true
+          prerelease: false
+Use code with caution.2. Verify Your Frontend ConfigEnsure your src-tauri/tauri.conf.json is correctly mapping your React build output folder. Depending on your React bundler, verify the beforeBuildCommand and frontendDist settings match this structure:For Vite + React (Recommended)json{
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  }
+}
+Use code with caution.For Create React App / Next.js (Static Export)json{
+  "build": {
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../build"
+  }
+}
+Use code with caution.3. Trigger the BuildTo execute the Windows compilation, commit your workflow file and push a semantic version tag from your Linux terminal:bashgit add .
+git commit -m "feat: add windows release workflow"
+git tag -a v1.0.0 -m "Version 1.0.0"
+git push origin main --tags
+Use code with caution.Navigate to your GitHub repository's Actions tab to watch the Windows runner compile your application. Once finished, a draft release containing your .msi or .exe installer will automatically appear under Releases.If you'd like to proceed, let me know:Which React bundler you use (Vite, Next.js, or CRA)If you need to manage cross-platform environment variables (e.g., .env)If you prefer a Docker-based local build setup instead

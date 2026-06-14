@@ -1,0 +1,590 @@
+Windows PowerShell
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Install the latest PowerShell for new features and improvements! https://aka.ms/PSWindows
+
+PS C:\Users\Aryan> $env:LIBCLANG_PATH = "C:\Program Files\LLVM\bin"
+PS C:\Users\Aryan> $env:BINDGEN_EXTRA_CLANG_ARGS = "-fms-compatibility -fms-extensions -isystem `"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC\14.44.35207\include`""
+PS C:\Users\Aryan> cd C:\Users\Aryan\Downloads\Enterprise-Report-Flow\artifacts\reportflow
+PS C:\Users\Aryan\Downloads\Enterprise-Report-Flow\artifacts\reportflow> cargo tauri dev
+        Info BeforeDevCommand (`pnpm exec cross-env PORT=24567 BASE_PATH=/ vite --config vite.config.ts --host 0.0.0.0`)
+
+  VITE v7.3.3  ready in 667 ms
+
+  ➜  Local:   http://localhost:24567/
+  ➜  Network: http://192.168.56.1:24567/
+  ➜  Network: http://192.168.1.15:24567/
+        Info DevCommand (`cargo  run --no-default-features --color always --`)
+        Info Watching C:\Users\Aryan\Downloads\Enterprise-Report-Flow\artifacts\reportflow\src-tauri for changes...
+   Compiling bindgen v0.69.5
+   Compiling whisper-rs-sys v0.11.1
+   Compiling whisper-rs v0.13.2
+error[E0609]: no field `greedy` on type `whisper_full_params`
+  --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:62:20
+   |
+62 |                 fp.greedy.best_of = best_of;
+   |                    ^^^^^^ unknown field
+   |
+   = note: available field is: `_address`
+
+error[E0609]: no field `beam_search` on type `whisper_full_params`
+  --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:68:20
+   |
+68 |                 fp.beam_search.beam_size = beam_size;
+   |                    ^^^^^^^^^^^ unknown field
+   |
+   = note: available field is: `_address`
+
+error[E0609]: no field `beam_search` on type `whisper_full_params`
+  --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:69:20
+   |
+69 |                 fp.beam_search.patience = patience;
+   |                    ^^^^^^^^^^^ unknown field
+   |
+   = note: available field is: `_address`
+
+error[E0609]: no field `n_threads` on type `whisper_full_params`
+  --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:88:17
+   |
+88 |         self.fp.n_threads = n_threads;
+   |                 ^^^^^^^^^ unknown field
+   |
+   = note: available field is: `_address`
+
+error[E0609]: no field `n_max_text_ctx` on type `whisper_full_params`
+  --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:95:17
+   |
+95 |         self.fp.n_max_text_ctx = n_max_text_ctx;
+   |                 ^^^^^^^^^^^^^^ unknown field
+   |
+   = note: available field is: `_address`
+
+error[E0609]: no field `offset_ms` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:102:17
+    |
+102 |         self.fp.offset_ms = offset_ms;
+    |                 ^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `duration_ms` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:109:17
+    |
+109 |         self.fp.duration_ms = duration_ms;
+    |                 ^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `translate` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:116:17
+    |
+116 |         self.fp.translate = translate;
+    |                 ^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `no_context` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:123:17
+    |
+123 |         self.fp.no_context = no_context;
+    |                 ^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `no_timestamps` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:130:17
+    |
+130 |         self.fp.no_timestamps = no_timestamps;
+    |                 ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `single_segment` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:137:17
+    |
+137 |         self.fp.single_segment = single_segment;
+    |                 ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `print_special` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:144:17
+    |
+144 |         self.fp.print_special = print_special;
+    |                 ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `print_progress` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:151:17
+    |
+151 |         self.fp.print_progress = print_progress;
+    |                 ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `print_realtime` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:160:17
+    |
+160 |         self.fp.print_realtime = print_realtime;
+    |                 ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `print_timestamps` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:168:17
+    |
+168 |         self.fp.print_timestamps = print_timestamps;
+    |                 ^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `token_timestamps` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:177:17
+    |
+177 |         self.fp.token_timestamps = token_timestamps;
+    |                 ^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `thold_pt` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:186:17
+    |
+186 |         self.fp.thold_pt = thold_pt;
+    |                 ^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `thold_ptsum` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:195:17
+    |
+195 |         self.fp.thold_ptsum = thold_ptsum;
+    |                 ^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `max_len` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:204:17
+    |
+204 |         self.fp.max_len = max_len;
+    |                 ^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `split_on_word` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:213:17
+    |
+213 |         self.fp.split_on_word = split_on_word;
+    |                 ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `max_tokens` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:222:17
+    |
+222 |         self.fp.max_tokens = max_tokens;
+    |                 ^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `debug_mode` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:231:17
+    |
+231 |         self.fp.debug_mode = debug;
+    |                 ^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `audio_ctx` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:240:17
+    |
+240 |         self.fp.audio_ctx = audio_ctx;
+    |                 ^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `tdrz_enable` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:250:17
+    |
+250 |         self.fp.tdrz_enable = tdrz_enable;
+    |                 ^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `prompt_tokens` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:266:17
+    |
+266 |         self.fp.prompt_tokens = tokens_ptr;
+    |                 ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `prompt_n_tokens` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:267:17
+    |
+267 |         self.fp.prompt_n_tokens = tokens_len;
+    |                 ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `language` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:276:17
+    |
+276 |         self.fp.language = match language {
+    |                 ^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `detect_language` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:290:17
+    |
+290 |         self.fp.detect_language = detect_language;
+    |                 ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `suppress_blank` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:299:17
+    |
+299 |         self.fp.suppress_blank = suppress_blank;
+    |                 ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `suppress_non_speech_tokens` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:308:17
+    |
+308 |         self.fp.suppress_non_speech_tokens = suppress_non_speech_tokens;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `temperature` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:316:17
+    |
+316 |         self.fp.temperature = temperature;
+    |                 ^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `max_initial_ts` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:325:17
+    |
+325 |         self.fp.max_initial_ts = max_initial_ts;
+    |                 ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `length_penalty` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:334:17
+    |
+334 |         self.fp.length_penalty = length_penalty;
+    |                 ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `temperature_inc` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:343:17
+    |
+343 |         self.fp.temperature_inc = temperature_inc;
+    |                 ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `entropy_thold` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:351:17
+    |
+351 |         self.fp.entropy_thold = entropy_thold;
+    |                 ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `logprob_thold` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:360:17
+    |
+360 |         self.fp.logprob_thold = logprob_thold;
+    |                 ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `no_speech_thold` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:367:17
+    |
+367 |         self.fp.no_speech_thold = no_speech_thold;
+    |                 ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:385:17
+    |
+385 |         self.fp.new_segment_callback = new_segment_callback;
+    |                 ^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:395:17
+    |
+395 |         self.fp.new_segment_callback_user_data = user_data;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:455:25
+    |
+455 |                 self.fp.new_segment_callback_user_data = closure as *mut c_void;
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:456:25
+    |
+456 |                 self.fp.new_segment_callback = Some(trampoline::<SegmentCallbackFn>);
+    |                         ^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:461:25
+    |
+461 |                 self.fp.new_segment_callback = None;
+    |                         ^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:462:25
+    |
+462 |                 self.fp.new_segment_callback_user_data = std::ptr::null_mut::<c_void>();
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:520:25
+    |
+520 |                 self.fp.new_segment_callback_user_data = closure as *mut c_void;
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:521:25
+    |
+521 |                 self.fp.new_segment_callback = Some(trampoline::<SegmentCallbackFn>);
+    |                         ^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:526:25
+    |
+526 |                 self.fp.new_segment_callback = None;
+    |                         ^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `new_segment_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:527:25
+    |
+527 |                 self.fp.new_segment_callback_user_data = std::ptr::null_mut::<c_void>();
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `progress_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:547:17
+    |
+547 |         self.fp.progress_callback = progress_callback;
+    |                 ^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `progress_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:579:25
+    |
+579 |                 self.fp.progress_callback = Some(trampoline::<F>);
+    |                         ^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `progress_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:580:25
+    |
+580 |                 self.fp.progress_callback_user_data = &mut closure as *mut F as *mut c_void;
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `progress_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:585:25
+    |
+585 |                 self.fp.progress_callback = None;
+    |                         ^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `progress_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:586:25
+    |
+586 |                 self.fp.progress_callback_user_data = std::ptr::null_mut::<c_void>();
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `abort_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:625:25
+    |
+625 |                 self.fp.abort_callback = Some(trampoline::<F>);
+    |                         ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `abort_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:626:25
+    |
+626 |                 self.fp.abort_callback_user_data = closure as *mut c_void;
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `abort_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:630:25
+    |
+630 |                 self.fp.abort_callback = None;
+    |                         ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `abort_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:631:25
+    |
+631 |                 self.fp.abort_callback_user_data = std::ptr::null_mut::<c_void>();
+    |                         ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `progress_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:644:17
+    |
+644 |         self.fp.progress_callback_user_data = user_data;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `encoder_begin_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:662:17
+    |
+662 |         self.fp.encoder_begin_callback = start_encoder_callback;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `encoder_begin_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:675:17
+    |
+675 |         self.fp.encoder_begin_callback_user_data = user_data;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `logits_filter_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:693:17
+    |
+693 |         self.fp.logits_filter_callback = logits_filter_callback;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `logits_filter_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:706:17
+    |
+706 |         self.fp.logits_filter_callback_user_data = user_data;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `abort_callback` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:721:17
+    |
+721 |         self.fp.abort_callback = abort_callback;
+    |                 ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `abort_callback_user_data` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:731:17
+    |
+731 |         self.fp.abort_callback_user_data = user_data;
+    |                 ^^^^^^^^^^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `grammar_rules` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:748:21
+    |
+748 |             self.fp.grammar_rules = grammar_ptr;
+    |                     ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `n_grammar_rules` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:749:21
+    |
+749 |             self.fp.n_grammar_rules = grammar_len;
+    |                     ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `grammar_rules` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:752:21
+    |
+752 |             self.fp.grammar_rules = std::ptr::null_mut();
+    |                     ^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `n_grammar_rules` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:753:21
+    |
+753 |             self.fp.n_grammar_rules = 0;
+    |                     ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `i_start_rule` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:754:21
+    |
+754 |             self.fp.i_start_rule = 0;
+    |                     ^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `i_start_rule` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:763:21
+    |
+763 |             self.fp.i_start_rule = start_rule;
+    |                     ^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `grammar_penalty` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:771:17
+    |
+771 |         self.fp.grammar_penalty = grammar_penalty;
+    |                 ^^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+error[E0609]: no field `initial_prompt` on type `whisper_full_params`
+   --> C:\Users\Aryan\.cargo\registry\src\index.crates.io-1949cf8c6b5b557f\whisper-rs-0.13.2\src\whisper_params.rs:793:17
+    |
+793 |         self.fp.initial_prompt = CString::new(initial_prompt)
+    |                 ^^^^^^^^^^^^^^ unknown field
+    |
+    = note: available field is: `_address`
+
+For more information about this error, try `rustc --explain E0609`.
