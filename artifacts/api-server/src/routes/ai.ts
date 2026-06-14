@@ -28,15 +28,26 @@ router.post("/reports/:id/structure", async (req, res): Promise<void> => {
   if (templateId) {
     const [tmpl] = await db.select().from(templatesTable).where(eq(templatesTable.id, templateId));
     if (tmpl) {
-      let extra = "";
       try {
-        const blocks = JSON.parse(tmpl.blocks) as Array<{ type?: string; label?: string; content?: string }>;
-        const instrBlock = blocks.find(b => b.type === "instructions");
-        const sectionLabels = blocks.filter(b => b.label).map(b => b.label).join(", ");
-        if (instrBlock?.content) extra = `\nInstructions: ${instrBlock.content}`;
-        else if (sectionLabels) extra = `\nExpected sections: ${sectionLabels}`;
+        const blocks = JSON.parse(tmpl.blocks);
+        if (blocks?.version === 2 && Array.isArray(blocks.sections)) {
+          // v2 format: extract section names and sub-headings
+          const sectionDesc = (blocks.sections as Array<{ label: string; subsections?: Array<{ label: string }> }>)
+            .map(s => {
+              const subs = s.subsections?.map(sub => sub.label).join(", ");
+              return subs ? `${s.label} (sub-headings: ${subs})` : s.label;
+            })
+            .join("; ");
+          templateContext = `\n\nTemplate: "${tmpl.name}" (${tmpl.modality})\nRequired sections in order: ${sectionDesc}\nYou MUST produce exactly these sections and sub-headings. Do not add or remove sections.`;
+        } else {
+          // legacy format
+          const arr = blocks as Array<{ type?: string; label?: string; content?: string }>;
+          const instrBlock = arr.find((b: { type?: string }) => b.type === "instructions");
+          const sectionLabels = arr.filter((b: { label?: string }) => b.label).map((b: { label?: string }) => b.label).join(", ");
+          if (instrBlock?.content) templateContext = `\n\nTemplate: "${tmpl.name}" (${tmpl.modality})\nInstructions: ${instrBlock.content}`;
+          else if (sectionLabels) templateContext = `\n\nTemplate: "${tmpl.name}" (${tmpl.modality})\nExpected sections: ${sectionLabels}`;
+        }
       } catch { /* skip */ }
-      templateContext = `\n\nTemplate in use: "${tmpl.name}" (${tmpl.modality})${extra}`;
     }
   }
 

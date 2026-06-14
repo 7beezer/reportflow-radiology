@@ -44,7 +44,7 @@ pub async fn structure_report(
     let template_context = if let Some(tid) = input.template_id {
         get_template(tid, state.clone())
             .ok()
-            .map(|t| format!("\nTemplate: {} ({})\nBlocks: {}", t.name, t.modality, t.blocks))
+            .map(|t| build_template_context(&t.name, &t.modality, &t.blocks))
             .unwrap_or_default()
     } else {
         String::new()
@@ -190,6 +190,41 @@ fn fallback_structure(raw: &str, modality: &str, study_type: &str) -> Structured
         impression,
         structured_content: sc,
     }
+}
+
+fn build_template_context(name: &str, modality: &str, blocks: &str) -> String {
+    if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(blocks) {
+        if parsed.get("version").and_then(|v| v.as_u64()) == Some(2) {
+            if let Some(sections) = parsed.get("sections").and_then(|s| s.as_array()) {
+                let desc: Vec<String> = sections.iter().filter_map(|s| {
+                    let label = s.get("label")?.as_str()?.to_string();
+                    let subs: Vec<String> = s.get("subsections")
+                        .and_then(|ss| ss.as_array())
+                        .map(|arr| arr.iter().filter_map(|sub| sub.get("label")?.as_str().map(String::from)).collect())
+                        .unwrap_or_default();
+                    if subs.is_empty() {
+                        Some(label)
+                    } else {
+                        Some(format!("{} (sub-headings: {})", label, subs.join(", ")))
+                    }
+                }).collect();
+                return format!(
+                    "\n\nTemplate: \"{}\" ({})\nRequired sections in order: {}\nYou MUST produce exactly these sections and sub-headings. Do not add or remove sections.",
+                    name, modality, desc.join("; ")
+                );
+            }
+        }
+        // Legacy format
+        if let Some(arr) = parsed.as_array() {
+            let labels: Vec<String> = arr.iter()
+                .filter_map(|b| b.get("label")?.as_str().map(String::from))
+                .collect();
+            if !labels.is_empty() {
+                return format!("\n\nTemplate: \"{}\" ({})\nExpected sections: {}", name, modality, labels.join(", "));
+            }
+        }
+    }
+    format!("\n\nTemplate: \"{}\" ({})", name, modality)
 }
 
 fn persist_structured(
