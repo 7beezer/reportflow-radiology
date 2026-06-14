@@ -20,8 +20,10 @@ Font.register({
 
 const C = {
   primary: "#0f5099",
-  headerBg: "#0f5099",
-  headerText: "#ffffff",
+  headerBg: "#f8fafc",
+  headerBorder: "#e2e8f0",
+  headerText: "#1e293b",
+  headerMuted: "#64748b",
   sectionTitle: "#0f5099",
   border: "#e2e8f0",
   muted: "#64748b",
@@ -34,11 +36,11 @@ const C = {
 const S = StyleSheet.create({
   page: { fontFamily: "Helvetica", fontSize: 10, color: C.text, backgroundColor: "#ffffff", paddingBottom: 40 },
   headerImage: { width: "100%", maxHeight: 100, objectFit: "contain", objectPosition: "center" },
-  headerBar: { backgroundColor: C.headerBg, paddingHorizontal: 36, paddingVertical: 16, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  headerBar: { backgroundColor: C.headerBg, borderBottomWidth: 1, borderBottomColor: C.headerBorder, paddingHorizontal: 36, paddingVertical: 16, flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
   headerTitle: { fontSize: 16, fontWeight: "bold", color: C.headerText, letterSpacing: 0.5 },
-  headerSubtitle: { fontSize: 10, color: "#93c5fd", marginTop: 2 },
-  headerBadge: { backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 4, paddingHorizontal: 8, paddingVertical: 3, marginTop: 2 },
-  headerBadgeText: { fontSize: 9, color: C.headerText, textTransform: "uppercase", letterSpacing: 0.5 },
+  headerSubtitle: { fontSize: 10, color: C.headerMuted, marginTop: 2 },
+  headerBadge: { backgroundColor: "#e2e8f0", borderRadius: 4, paddingHorizontal: 8, paddingVertical: 3, marginTop: 2 },
+  headerBadgeText: { fontSize: 9, color: C.headerMuted, textTransform: "uppercase", letterSpacing: 0.5 },
   body: { paddingHorizontal: 36, paddingTop: 24 },
   patientGrid: { flexDirection: "row", flexWrap: "wrap", marginBottom: 20, borderBottomWidth: 1, borderBottomColor: C.border, paddingBottom: 16 },
   patientCell: { width: "50%", marginBottom: 10 },
@@ -132,15 +134,21 @@ function textOf(nodes: HtmlNode[]): string {
 function renderSectionBody(nodes: HtmlNode[], subTitleStyle: typeof S.subTitle = S.subTitle) {
   if (nodes.length === 0) return <Text style={S.sectionText}>Not provided.</Text>;
 
-  // Merge consecutive text/li nodes between h3 headings into grouped blocks
-  // to avoid orphaned short lines from previously bold-wrapped inline text
+  // Render nodes with proper text grouping — merge adjacent text nodes into one
+  // paragraph, but split on double-newlines to preserve paragraph breaks.
   const rendered: React.ReactNode[] = [];
   let textBuffer: string[] = [];
 
   const flushBuffer = (key: string) => {
     if (textBuffer.length === 0) return;
-    const combined = textBuffer.join(" ").replace(/\s+/g, " ").trim();
-    if (combined) rendered.push(<Text key={key} style={S.sectionText}>{combined}</Text>);
+    const rawCombined = textBuffer.join("\n");
+    const paragraphs = rawCombined
+      .split(/\n\n+/)
+      .map(p => p.replace(/\n/g, " ").replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+    paragraphs.forEach((p, idx) => {
+      rendered.push(<Text key={`${key}-${idx}`} style={S.sectionText}>{p}</Text>);
+    });
     textBuffer = [];
   };
 
@@ -157,9 +165,7 @@ function renderSectionBody(nodes: HtmlNode[], subTitleStyle: typeof S.subTitle =
         </View>
       );
     } else {
-      // text node — split by newline and push each non-empty line as its own paragraph
-      const lines = n.content.split("\n").map(l => l.trim()).filter(Boolean);
-      lines.forEach(line => textBuffer.push(line));
+      textBuffer.push(n.content);
     }
   });
   flushBuffer("buf-end");

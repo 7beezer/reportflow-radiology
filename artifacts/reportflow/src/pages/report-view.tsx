@@ -150,16 +150,16 @@ export default function ReportView() {
             </div>
           )}
 
-          {/* Blue header bar */}
-          <div className="bg-primary px-8 py-6 text-primary-foreground">
+          {/* Subdued header bar — neutral to work with any custom hospital header */}
+          <div className="bg-slate-50 border-b border-slate-200 px-8 py-6 text-slate-900">
             <div className="flex items-start justify-between">
               <div>
-                <h2 className="text-lg font-bold tracking-tight">Radiology Report</h2>
-                <p className="text-primary-foreground/80 text-sm mt-0.5">
+                <h2 className="text-lg font-bold tracking-tight text-slate-900">Radiology Report</h2>
+                <p className="text-slate-500 text-sm mt-0.5">
                   {report.modality} — {report.studyType}
                 </p>
                 {clinicName && (
-                  <p className="text-primary-foreground/60 text-xs mt-1">{clinicName}</p>
+                  <p className="text-slate-400 text-xs mt-1">{clinicName}</p>
                 )}
               </div>
               <div className="text-right">
@@ -168,8 +168,8 @@ export default function ReportView() {
                   className={cn(
                     "text-xs font-semibold capitalize",
                     report.status === "finalized"
-                      ? "bg-green-500/20 text-green-100 border-green-400/30"
-                      : "bg-white/20 text-white border-white/30"
+                      ? "bg-green-50 text-green-700 border-green-200"
+                      : "bg-slate-100 text-slate-600 border-slate-200"
                   )}
                 >
                   {report.status}

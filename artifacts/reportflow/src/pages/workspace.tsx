@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import {
   Mic, MicOff, Sparkles, CheckCircle, ArrowLeft, Save, Loader2,
   RotateCcw, FileText, Bold, Italic, Underline as UnderlineIcon,
-  List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Type, LayoutTemplate,
+  List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Type, LayoutTemplate, Eye,
 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -129,6 +129,10 @@ function parseTemplateStyleCss(blocks: string): { h2: string; h3: string } | nul
   } catch { return null; }
 }
 
+function isTemplateV2(x: unknown): x is { version: number; sections: Array<{ label?: string; subsections?: Array<{ label?: string }> }> } {
+  return typeof x === "object" && x !== null && "version" in x && (x as Record<string, unknown>).version === 2 && "sections" in x;
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 export default function Workspace() {
@@ -170,6 +174,7 @@ export default function Workspace() {
   const [interimText, setInterimText] = useState("");
   const [activeTemplateId, setActiveTemplateId] = useState<number | null>(null);
   const [templateChanged, setTemplateChanged] = useState(false);
+  const [showTemplatePreview, setShowTemplatePreview] = useState(false);
 
   const { data: templates } = useQuery({ queryKey: ["templates"], queryFn: getTemplates });
 
@@ -514,11 +519,25 @@ export default function Workspace() {
                       ))}
                     </SelectContent>
                   </Select>
+                  {activeTemplate && (
+                    <button
+                      type="button"
+                      onClick={() => setShowTemplatePreview(v => !v)}
+                      className="h-8 w-8 flex items-center justify-center rounded hover:bg-accent shrink-0"
+                      title="Preview template sections"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-muted-foreground" />
+                    </button>
+                  )}
                 </div>
                 {templateChanged && isStructured && (
                   <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1 pl-5">
                     Template changed — re-structure to apply new sections.
                   </p>
+                )}
+                {/* Template preview panel */}
+                {showTemplatePreview && activeTemplate && (
+                  <TemplatePreviewPanel blocks={activeTemplate.blocks} />
                 )}
               </div>
             )}
@@ -609,6 +628,56 @@ export default function Workspace() {
             </AnimatePresence>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Template preview panel ─────────────────────────────────────────────────────
+
+function TemplatePreviewPanel({ blocks }: { blocks: string }) {
+  let sections: { label: string; subsections?: string[] }[] = [];
+  try {
+    const parsed: unknown = JSON.parse(blocks);
+    if (isTemplateV2(parsed) && Array.isArray(parsed.sections)) {
+      sections = parsed.sections.map((s) => ({
+        label: String(s.label || ""),
+        subsections: Array.isArray(s.subsections)
+          ? s.subsections.map((sub) => String(sub.label || "")).filter(Boolean)
+          : undefined,
+      }));
+    } else if (Array.isArray(parsed)) {
+      sections = parsed
+        .filter((b: unknown) => typeof b === "object" && b !== null && "label" in b)
+        .map((b: unknown) => ({ label: String((b as Record<string, unknown>).label || "") }))
+        .filter((s) => s.label);
+    }
+  } catch { /* ignore */ }
+
+  if (sections.length === 0) return null;
+
+  return (
+    <div className="border rounded-md bg-muted/30 p-2.5 mt-1">
+      <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium mb-1.5">Sections the AI will generate</p>
+      <div className="space-y-1.5">
+        {sections.map((s, i) => (
+          <div key={i}>
+            <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
+              <span className="w-4 h-4 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[10px] font-bold shrink-0">{i + 1}</span>
+              {s.label}
+            </div>
+            {s.subsections && s.subsections.length > 0 && (
+              <div className="pl-5 mt-1 space-y-0.5">
+                {s.subsections.map((sub, j) => (
+                  <div key={j} className="flex items-center gap-1 text-[11px] text-muted-foreground">
+                    <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
+                    {sub}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
       </div>
     </div>
   );
