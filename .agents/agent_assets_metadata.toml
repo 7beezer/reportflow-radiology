@@ -54,3 +54,9 @@ id = "OFBuoJV_C2QxU4vZJo7-M"
 uri = "file://whisper-full-fix.tar.gz"
 type = "unspecified"
 title = "Full whisper restored (Cargo.toml + whisper_cmd.rs)"
+
+[[outputs]]
+id = "bSWC7lp3rBWMMIdyAMIaX"
+uri = "file://reportflow-fixes.zip"
+type = "unspecified"
+title = "reportflow-fixes.zip"
