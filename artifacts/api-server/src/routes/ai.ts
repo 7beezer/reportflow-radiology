@@ -24,6 +24,7 @@ router.post("/reports/:id/structure", async (req, res): Promise<void> => {
 
   // Build template context — use passed templateId, fall back to report's stored templateId
   let templateContext = "";
+  let techniqueHint = "";
   const templateId = parsed.data.templateId ?? report.templateId ?? undefined;
   if (templateId) {
     const [tmpl] = await db.select().from(templatesTable).where(eq(templatesTable.id, templateId));
@@ -32,13 +33,18 @@ router.post("/reports/:id/structure", async (req, res): Promise<void> => {
         const blocks = JSON.parse(tmpl.blocks);
         if (blocks?.version === 2 && Array.isArray(blocks.sections)) {
           // v2 format: extract section names and sub-headings
-          const sectionDesc = (blocks.sections as Array<{ label: string; subsections?: Array<{ label: string }> }>)
+          const sections = blocks.sections as Array<{ label: string; subsections?: Array<{ label: string }> }>;
+          const sectionDesc = sections
             .map(s => {
               const subs = s.subsections?.map(sub => sub.label).join(", ");
               return subs ? `${s.label} (sub-headings: ${subs})` : s.label;
             })
             .join("; ");
           templateContext = `\n\nTemplate: "${tmpl.name}" (${tmpl.modality})\nRequired sections in order: ${sectionDesc}\nYou MUST produce exactly these sections and sub-headings. Do not add or remove sections.`;
+          // If the template has a Technique section, provide a modality-specific auto-fill hint
+          if (sections.some(s => /technique/i.test(s.label))) {
+            techniqueHint = `\n- The template requires a Technique section. If the dictation does not describe the acquisition technique, auto-generate a concise standard technique sentence appropriate for ${report.modality} ${report.studyType}. Example: "${modalityTechniqueExample(report.modality, report.studyType)}"`;
+          }
         } else {
           // legacy format
           const arr = blocks as Array<{ type?: string; label?: string; content?: string }>;
@@ -46,6 +52,10 @@ router.post("/reports/:id/structure", async (req, res): Promise<void> => {
           const sectionLabels = arr.filter((b: { label?: string }) => b.label).map((b: { label?: string }) => b.label).join(", ");
           if (instrBlock?.content) templateContext = `\n\nTemplate: "${tmpl.name}" (${tmpl.modality})\nInstructions: ${instrBlock.content}`;
           else if (sectionLabels) templateContext = `\n\nTemplate: "${tmpl.name}" (${tmpl.modality})\nExpected sections: ${sectionLabels}`;
+          // Legacy: check section labels for technique
+          if (/technique/i.test(sectionLabels)) {
+            techniqueHint = `\n- The template requires a Technique section. If the dictation does not describe the acquisition technique, auto-generate a concise standard technique sentence appropriate for ${report.modality} ${report.studyType}. Example: "${modalityTechniqueExample(report.modality, report.studyType)}"`;
+          }
         }
       } catch { /* skip */ }
     }
@@ -67,7 +77,7 @@ Rules:
 - Do NOT use bold, italic, or any inline text formatting anywhere.
 - Clean up speech artifacts: remove filler words (uh, um, uh-huh, you know, like), fix obvious misspellings, fix run-on sentences, but preserve all clinical content and the radiologist's own word choices.
 - Use standard radiology terminology. Number impression items (1. 2. 3.).
-- If a section is not in the dictation, write "Not provided." for it.${templateContext}`;
+- If a section is not in the dictation, write "Not provided." for it — EXCEPT for Technique (see below).${techniqueHint}${templateContext}`;
 
   const userPrompt = `Modality: ${report.modality}\nStudy type: ${report.studyType}\n\nDictation:\n${rawDictation}`;
 
@@ -144,6 +154,42 @@ Rules:
     res.json(generateFallbackStructure(rawDictation, report.modality, report.studyType));
   }
 });
+
+function modalityTechniqueExample(modality: string, studyType: string): string {
+  const m = modality.toLowerCase();
+  const s = studyType.toLowerCase();
+  if (m.includes("ct")) {
+    if (s.includes("chest") || s.includes("thorax") || s.includes("pulmon")) {
+      return "Axial CT images were obtained through the chest with multiplanar reformations. Intravenous contrast was administered.";
+    }
+    if (s.includes("brain") || s.includes("head") || s.includes("neuro") || s.includes("cranial")) {
+      return "Axial CT images were obtained through the brain without intravenous contrast with multiplanar reformations.";
+    }
+    if (s.includes("spine") || s.includes("lumbar") || s.includes("cervical") || s.includes("thoracic")) {
+      return "Axial CT images were obtained through the spine with sagittal and coronal multiplanar reformations.";
+    }
+    return "Axial CT images were obtained following intravenous contrast administration with multiplanar reformations in portal venous phase.";
+  }
+  if (m.includes("mri")) {
+    return "Multiplanar, multisequence MRI was performed using standard imaging protocols including T1, T2, and FLAIR sequences.";
+  }
+  if (m.includes("x-ray") || m.includes("xray") || m.includes("radiograph") || m.includes("plain")) {
+    return "Standard projections were obtained.";
+  }
+  if (m.includes("ultrasound") || m.includes("us") || m.includes("sono")) {
+    return "Real-time grayscale and colour Doppler ultrasound examination was performed.";
+  }
+  if (m.includes("pet")) {
+    return "PET-CT was performed following intravenous injection of 185 MBq [18F]-FDG with attenuation correction. Images were reviewed in axial, coronal, and sagittal planes.";
+  }
+  if (m.includes("fluoro")) {
+    return "Fluoroscopic examination was performed under real-time imaging guidance.";
+  }
+  if (m.includes("nuclear") || m.includes("scintig") || m.includes("spect")) {
+    return "Nuclear medicine scintigraphy was performed following radiopharmaceutical administration with SPECT acquisition.";
+  }
+  return "Standard imaging protocol was performed for this study.";
+}
 
 function buildHtml(ch: string, findings: string, imp: string): string {
   const parts: string[] = [];

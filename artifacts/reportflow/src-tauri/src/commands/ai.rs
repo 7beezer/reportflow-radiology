@@ -50,6 +50,17 @@ pub async fn structure_report(
         String::new()
     };
 
+    // Check if the template requires a Technique section and build a hint if so
+    let technique_hint = if template_context.contains("echnique") {
+        let example = modality_technique_example(&modality, &study_type);
+        format!(
+            "\n- The template requires a Technique section. If the dictation does not describe the acquisition technique, auto-generate a concise standard technique sentence appropriate for {} {}. Example: \"{}\"",
+            modality, study_type, example
+        )
+    } else {
+        String::new()
+    };
+
     let system_prompt = format!(
         r#"You are a medical report structuring AI for radiology reports. You will be given a raw dictation transcript from a radiologist and must extract and structure it into a professional radiology report. Return ONLY valid JSON with these exact fields:
 {{
@@ -66,8 +77,8 @@ Rules:
 - Clean up speech artifacts: remove filler words (uh, um, uh-huh, you know, like), fix obvious misspellings, fix run-on sentences, but preserve all clinical content and the radiologist's own word choices.
 - Be precise, professional, and use standard radiology terminology.
 - Number impression items (1. 2. 3.).
-- If a section is not mentioned in the dictation, write 'Not provided.' for that section.{}"#,
-        template_context
+- If a section is not mentioned in the dictation, write 'Not provided.' for that section — EXCEPT for Technique (see below).{}{}"#,
+        technique_hint, template_context
     );
 
     let user_prompt = format!(
@@ -196,6 +207,42 @@ fn fallback_structure(raw: &str, modality: &str, study_type: &str) -> Structured
         impression,
         structured_content: sc,
     }
+}
+
+fn modality_technique_example(modality: &str, study_type: &str) -> &'static str {
+    let m = modality.to_lowercase();
+    let s = study_type.to_lowercase();
+    if m.contains("ct") {
+        if s.contains("chest") || s.contains("thorax") || s.contains("pulmon") {
+            return "Axial CT images were obtained through the chest with multiplanar reformations. Intravenous contrast was administered.";
+        }
+        if s.contains("brain") || s.contains("head") || s.contains("neuro") || s.contains("cranial") {
+            return "Axial CT images were obtained through the brain without intravenous contrast with multiplanar reformations.";
+        }
+        if s.contains("spine") || s.contains("lumbar") || s.contains("cervical") || s.contains("thoracic") {
+            return "Axial CT images were obtained through the spine with sagittal and coronal multiplanar reformations.";
+        }
+        return "Axial CT images were obtained following intravenous contrast administration with multiplanar reformations in portal venous phase.";
+    }
+    if m.contains("mri") {
+        return "Multiplanar, multisequence MRI was performed using standard imaging protocols including T1, T2, and FLAIR sequences.";
+    }
+    if m.contains("x-ray") || m.contains("xray") || m.contains("radiograph") || m.contains("plain") {
+        return "Standard projections were obtained.";
+    }
+    if m.contains("ultrasound") || m.contains("sono") {
+        return "Real-time grayscale and colour Doppler ultrasound examination was performed.";
+    }
+    if m.contains("pet") {
+        return "PET-CT was performed following intravenous injection of 185 MBq [18F]-FDG with attenuation correction. Images were reviewed in axial, coronal, and sagittal planes.";
+    }
+    if m.contains("fluoro") {
+        return "Fluoroscopic examination was performed under real-time imaging guidance.";
+    }
+    if m.contains("nuclear") || m.contains("scintig") || m.contains("spect") {
+        return "Nuclear medicine scintigraphy was performed following radiopharmaceutical administration with SPECT acquisition.";
+    }
+    "Standard imaging protocol was performed for this study."
 }
 
 fn build_template_context(name: &str, modality: &str, blocks: &str) -> String {
