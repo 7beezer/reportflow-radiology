@@ -5,16 +5,22 @@ generated = []
 id = "VeHLE4FFiKllvsfoQfd_w"
 uri = "file://artifacts/reportflow/src-tauri/tauri.conf.json"
 type = "unspecified"
-title = "tauri.conf.json — final beforeDevCommand"
+title = "4. artifacts/reportflow/src-tauri/tauri.conf.json"
 
 [[outputs]]
 id = "WbodJgSxggrsfNyuWSQZC"
 uri = "file://artifacts/reportflow/package.json"
 type = "unspecified"
-title = "artifacts/reportflow/package.json — CORRECT VERSION"
+title = "3. artifacts/reportflow/package.json"
 
 [[outputs]]
 id = "Kfy7qG8u-xu6cfMXk0p5I"
 uri = "file://package.json"
 type = "unspecified"
-title = "ROOT package.json — this is the file that must be fixed"
+title = "1. package.json (ROOT)"
+
+[[outputs]]
+id = "ZsF8LIFw0x-ewRXNJbdPh"
+uri = "file://pnpm-workspace.yaml"
+type = "unspecified"
+title = "2. pnpm-workspace.yaml (ROOT)"
