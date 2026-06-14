@@ -42,3 +42,9 @@ id = "-wYUcBJRwNPnWOkvJjbI7"
 uri = "file://reportflow-icons.tar.gz"
 type = "unspecified"
 title = "Icons folder — extract to artifacts/reportflow/src-tauri/icons/"
+
+[[outputs]]
+id = "gOWsLLfEem-TxdOboMSl0"
+uri = "file://whisper-windows-fix.tar.gz"
+type = "unspecified"
+title = "Whisper Windows fix (Cargo.toml + whisper_cmd.rs)"

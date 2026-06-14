@@ -1,28 +1,37 @@
+// On Windows, whisper-rs/whisper.cpp does not compile reliably with MSVC bindgen.
+// Windows builds use stub commands; the frontend falls back to Web Speech API automatically.
+
+#[cfg(not(windows))]
 use crate::AppState;
+#[cfg(not(windows))]
 use std::path::PathBuf;
+#[cfg(not(windows))]
 use tauri::State;
+#[cfg(not(windows))]
 use whisper_rs::{FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters};
 
-/// Model filename to use (small.en = much better accuracy, ~466 MB)
+// ── Non-Windows: full whisper.cpp implementation ──────────────────────────────
+
+#[cfg(not(windows))]
 const MODEL_FILENAME: &str = "ggml-small.en.bin";
+#[cfg(not(windows))]
 const MODEL_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin";
 
+#[cfg(not(windows))]
 fn models_dir() -> PathBuf {
-    // USERPROFILE = Windows, HOME = macOS/Linux, temp_dir = universal fallback
-    let home = std::env::var("USERPROFILE")
-        .or_else(|_| std::env::var("HOME"))
+    let home = std::env::var("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(|_| std::env::temp_dir());
     home.join(".reportflow").join("models")
 }
 
+#[cfg(not(windows))]
 pub fn model_path() -> PathBuf {
     models_dir().join(MODEL_FILENAME)
 }
 
-/// Download the whisper model to ~/.reportflow/models/ if it doesn't exist.
-/// Returns Ok(path) on success, Err on failure.
+#[cfg(not(windows))]
 #[tauri::command]
 pub async fn download_whisper_model() -> Result<String, String> {
     let dir = models_dir();
@@ -33,7 +42,6 @@ pub async fn download_whisper_model() -> Result<String, String> {
         return Ok(path.to_string_lossy().to_string());
     }
 
-    // Download with reqwest (streaming to file)
     let client = reqwest::Client::new();
     let mut response = client
         .get(MODEL_URL)
@@ -59,16 +67,13 @@ pub async fn download_whisper_model() -> Result<String, String> {
     Ok(path.to_string_lossy().to_string())
 }
 
-/// Check whether the whisper model is already downloaded.
+#[cfg(not(windows))]
 #[tauri::command]
 pub fn whisper_model_ready() -> bool {
     model_path().exists()
 }
 
-/// Transcribe raw PCM audio (f32, 16 kHz, mono) using whisper.cpp.
-///
-/// The frontend must resample the recorded audio to 16 kHz mono
-/// before calling this command.
+#[cfg(not(windows))]
 #[tauri::command]
 pub async fn transcribe_audio(
     pcm: Vec<f32>,
@@ -83,7 +88,6 @@ pub async fn transcribe_audio(
     let model_str = model.to_string_lossy().to_string();
     let lang = language.unwrap_or_else(|| "en".to_string());
 
-    // Run whisper inference on a blocking thread (CPU-bound)
     tokio::task::spawn_blocking(move || {
         let ctx =
             WhisperContext::new_with_params(&model_str, WhisperContextParameters::default())
@@ -112,4 +116,37 @@ pub async fn transcribe_audio(
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ── Windows stubs ─────────────────────────────────────────────────────────────
+// whisper-rs does not compile on Windows MSVC. These stubs keep the Tauri
+// command handler happy. The frontend whisper.ts suppresses errors per-chunk,
+// so voice input silently falls through to no-op on Windows Tauri builds.
+// Users should use the Web Speech API (browser mic button) on Windows.
+
+#[cfg(windows)]
+pub fn model_path() -> std::path::PathBuf {
+    std::path::PathBuf::new()
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub async fn download_whisper_model() -> Result<String, String> {
+    Err("Offline transcription is not available on Windows builds. Use the microphone button — your browser's built-in speech recognition will be used instead.".to_string())
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub fn whisper_model_ready() -> bool {
+    false
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub async fn transcribe_audio(
+    _pcm: Vec<f32>,
+    _language: Option<String>,
+    _state: tauri::State<'_, crate::AppState>,
+) -> Result<String, String> {
+    Err("Offline transcription is not available on Windows.".to_string())
 }
