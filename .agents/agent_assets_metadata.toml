@@ -60,3 +60,9 @@ id = "bSWC7lp3rBWMMIdyAMIaX"
 uri = "file://reportflow-fixes.zip"
 type = "unspecified"
 title = "reportflow-fixes.zip — extract & paste into repo root"
+
+[[outputs]]
+id = "O9AWEbNiHkgUYuAFgfNd0"
+uri = "file://reportflow-patch.tar.gz"
+type = "unspecified"
+title = "reportflow-patch.tar.gz"
