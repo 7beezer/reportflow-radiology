@@ -1,0 +1,13 @@
+# Force LF line endings for all text files — prevents Windows editors
+# from converting LF to CRLF, which breaks JSON/TOML parsers and Rust tools.
+* text=auto eol=lf
+
+# Explicitly mark binary files so Git never touches their bytes
+*.png  binary
+*.ico  binary
+*.icns binary
+*.bin  binary
+*.exe  binary
+*.dll  binary
+*.msi  binary
+*.zip  binary
