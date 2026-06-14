@@ -62,7 +62,11 @@ pub async fn structure_report(
     };
 
     let system_prompt = format!(
-        r#"You are a medical report structuring AI for radiology reports. You will be given a raw dictation transcript from a radiologist and must extract and structure it into a professional radiology report. Return ONLY valid JSON with these exact fields:
+        r#"You are a medical report structuring AI for radiology reports. You will be given a raw dictation transcript from a radiologist and must extract and structure it into a professional radiology report.
+
+The radiologist speaks in free-flowing dictation WITHOUT explicit section headings. You must intelligently infer which content belongs in which section based on the clinical context.
+
+Return ONLY valid JSON with these exact fields:
 {{
   "clinicalHistory": "string — clinical history / indication for study",
   "findings": "string — detailed imaging findings organized by system/organ",
@@ -72,6 +76,7 @@ pub async fn structure_report(
 
 For structuredContent, use ONLY these tags: <h2> for section headings, <h3> for organ/system sub-headings, <p> for paragraphs, <ul><li> for lists. Do NOT use <strong>, <em>, <b>, <i>, or any inline formatting. Plain text only inside tags.
 Rules:
+- The radiologist does NOT dictate section headings ("Clinical History", "Findings", etc.). You must infer sections automatically from the content.
 - clinicalHistory/findings/impression are plain text (no HTML, no bold, no italic).
 - Do NOT use bold, italic, or any inline text formatting anywhere.
 - Clean up speech artifacts: remove filler words (uh, um, uh-huh, you know, like), fix obvious misspellings, fix run-on sentences, but preserve all clinical content and the radiologist's own word choices.

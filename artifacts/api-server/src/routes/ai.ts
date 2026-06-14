@@ -63,6 +63,8 @@ router.post("/reports/:id/structure", async (req, res): Promise<void> => {
 
   const systemPrompt = `You are a medical report structuring AI for radiology. Given a raw dictation transcript, produce a professional structured radiology report.
 
+The radiologist speaks in free-flowing dictation WITHOUT explicit section headings. You must intelligently infer which content belongs in which section based on the clinical context.
+
 Return ONLY valid JSON — no markdown fences, no explanation:
 {
   "clinicalHistory": "plain text — clinical indication / history",
@@ -72,6 +74,7 @@ Return ONLY valid JSON — no markdown fences, no explanation:
 }
 
 Rules:
+- The radiologist does NOT dictate section headings ("Clinical History", "Findings", etc.). You must infer sections automatically from the content.
 - clinicalHistory/findings/impression are plain text (no HTML, no bold, no italic).
 - structuredContent MUST start with a <h2> tag, every section MUST have a <h2> heading.
 - Do NOT use bold, italic, or any inline text formatting anywhere.
