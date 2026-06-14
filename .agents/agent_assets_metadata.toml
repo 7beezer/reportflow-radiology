@@ -11,7 +11,7 @@ title = "tauri.conf.json — final beforeDevCommand"
 id = "WbodJgSxggrsfNyuWSQZC"
 uri = "file://artifacts/reportflow/package.json"
 type = "unspecified"
-title = "package.json — adds dev:tauri script"
+title = "artifacts/reportflow/package.json — CORRECT VERSION"
 
 [[outputs]]
 id = "Kfy7qG8u-xu6cfMXk0p5I"
