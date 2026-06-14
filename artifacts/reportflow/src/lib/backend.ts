@@ -19,6 +19,19 @@ async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T
   return tauriInvoke<T>(cmd, args);
 }
 
+class ApiError extends Error {
+  constructor(public status: number, message: string) { super(message); }
+}
+
+async function apiFetch<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
+  const r = await fetch(input, init);
+  if (!r.ok) {
+    const text = await r.text().catch(() => r.statusText);
+    throw new ApiError(r.status, text);
+  }
+  return r.json() as Promise<T>;
+}
+
 // ---------- Report types (mirrors Rust models + existing OpenAPI types) ----------
 export interface Report {
   id: number;
@@ -28,6 +41,7 @@ export interface Report {
   studyType: string;
   studyDate: string;
   status: string;
+  templateId?: number | null;
   rawDictation?: string | null;
   clinicalHistory?: string | null;
   findings?: string | null;
@@ -49,6 +63,7 @@ export interface Template {
   modality: string;
   description?: string | null;
   blocks: string;
+  /** Tauri returns isSystem; HTTP API returns isDefault — normalized here */
   isSystem: boolean;
   createdAt: string;
 }
@@ -73,14 +88,12 @@ export interface StructuredReport {
 
 export async function getReports(): Promise<Report[]> {
   if (isTauri()) return invoke<Report[]>("get_reports");
-  const r = await fetch("/api/reports");
-  return r.json();
+  return apiFetch<Report[]>("/api/reports");
 }
 
 export async function getReport(id: number): Promise<Report> {
   if (isTauri()) return invoke<Report>("get_report", { id });
-  const r = await fetch(`/api/reports/${id}`);
-  return r.json();
+  return apiFetch<Report>(`/api/reports/${id}`);
 }
 
 export async function createReport(input: {
@@ -92,12 +105,11 @@ export async function createReport(input: {
   templateId?: number;
 }): Promise<Report> {
   if (isTauri()) return invoke<Report>("create_report", { input });
-  const r = await fetch("/api/reports", {
+  return apiFetch<Report>("/api/reports", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  return r.json();
 }
 
 export async function updateReport(
@@ -112,29 +124,28 @@ export async function updateReport(
   }>
 ): Promise<Report> {
   if (isTauri()) return invoke<Report>("update_report", { id, input: data });
-  const r = await fetch(`/api/reports/${id}`, {
+  return apiFetch<Report>(`/api/reports/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return r.json();
 }
 
 export async function deleteReport(id: number): Promise<void> {
   if (isTauri()) return invoke<void>("delete_report", { id });
-  await fetch(`/api/reports/${id}`, { method: "DELETE" });
+  const r = await fetch(`/api/reports/${id}`, { method: "DELETE" });
+  if (!r.ok) throw new ApiError(r.status, r.statusText);
 }
 
 export async function finalizeReport(id: number): Promise<Report> {
   if (isTauri()) return invoke<Report>("finalize_report", { id });
-  const r = await fetch(`/api/reports/${id}/finalize`, { method: "POST" });
-  return r.json();
+  return apiFetch<Report>(`/api/reports/${id}/finalize`, { method: "PATCH" });
 }
 
 export async function getReportStats(): Promise<ReportStats> {
   if (isTauri()) return invoke<ReportStats>("get_report_stats");
-  const r = await fetch("/api/reports/stats");
-  return r.json();
+  const raw = await apiFetch<{ total: number; finalized: number; drafts?: number; draft?: number }>("/api/reports/stats");
+  return { total: raw.total, finalized: raw.finalized, draft: raw.draft ?? raw.drafts ?? 0 };
 }
 
 export async function structureReport(
@@ -142,30 +153,33 @@ export async function structureReport(
   input: { rawDictation: string; templateId?: number }
 ): Promise<StructuredReport> {
   if (isTauri())
-    return invoke<StructuredReport>("structure_report", {
-      reportId,
-      input,
-    });
-  const r = await fetch(`/api/reports/${reportId}/structure`, {
+    return invoke<StructuredReport>("structure_report", { reportId, input });
+  return apiFetch<StructuredReport>(`/api/reports/${reportId}/structure`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  return r.json();
 }
 
 // ---------- Templates ----------
 
+function normalizeTemplate(t: Record<string, unknown>): Template {
+  return {
+    ...(t as Omit<Template, "isSystem">),
+    isSystem: Boolean(t.isSystem ?? t.isDefault ?? false),
+  };
+}
+
 export async function getTemplates(): Promise<Template[]> {
   if (isTauri()) return invoke<Template[]>("get_templates");
-  const r = await fetch("/api/templates");
-  return r.json();
+  const raw = await apiFetch<Record<string, unknown>[]>("/api/templates");
+  return raw.map(normalizeTemplate);
 }
 
 export async function getTemplate(id: number): Promise<Template> {
   if (isTauri()) return invoke<Template>("get_template", { id });
-  const r = await fetch(`/api/templates/${id}`);
-  return r.json();
+  const raw = await apiFetch<Record<string, unknown>>(`/api/templates/${id}`);
+  return normalizeTemplate(raw);
 }
 
 export async function createTemplate(input: {
@@ -175,38 +189,57 @@ export async function createTemplate(input: {
   blocks: string;
 }): Promise<Template> {
   if (isTauri()) return invoke<Template>("create_template", { input });
-  const r = await fetch("/api/templates", {
+  const raw = await apiFetch<Record<string, unknown>>("/api/templates", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  return r.json();
+  return normalizeTemplate(raw);
+}
+
+export async function updateTemplate(
+  id: number,
+  input: { name?: string; modality?: string; description?: string; blocks?: string }
+): Promise<Template> {
+  if (isTauri()) {
+    // Desktop: invoke update_template if available; fall back to error
+    try {
+      return await invoke<Template>("update_template", { id, input });
+    } catch {
+      throw new Error("Template editing requires a newer desktop build.");
+    }
+  }
+  const raw = await apiFetch<Record<string, unknown>>(`/api/templates/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return normalizeTemplate(raw);
 }
 
 export async function deleteTemplate(id: number): Promise<void> {
   if (isTauri()) return invoke<void>("delete_template", { id });
-  await fetch(`/api/templates/${id}`, { method: "DELETE" });
+  const r = await fetch(`/api/templates/${id}`, { method: "DELETE" });
+  if (!r.ok) throw new ApiError(r.status, r.statusText);
 }
 
 // ---------- Settings ----------
 
 export async function getSettings(): Promise<Settings> {
   if (isTauri()) return invoke<Settings>("get_settings");
-  const r = await fetch("/api/settings");
-  return r.json();
+  return apiFetch<Settings>("/api/settings");
 }
 
 export async function updateSettings(data: Partial<Settings>): Promise<Settings> {
   if (isTauri()) return invoke<Settings>("update_settings", { input: data });
-  const r = await fetch("/api/settings", {
+  return apiFetch<Settings>("/api/settings", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(data),
   });
-  return r.json();
 }
 
-// ---------- Whisper (Tauri-only; web falls back to Web Speech API) ----------
+// ---------- Voice engine (Tauri-only; web falls back to Web Speech API) ----------
 
 export async function checkWhisperModelReady(): Promise<boolean> {
   if (!isTauri()) return false;
@@ -214,7 +247,7 @@ export async function checkWhisperModelReady(): Promise<boolean> {
 }
 
 export async function downloadWhisperModel(): Promise<string> {
-  if (!isTauri()) throw new Error("Whisper model download requires the desktop app.");
+  if (!isTauri()) throw new Error("Voice engine download requires the desktop app.");
   return invoke<string>("download_whisper_model");
 }
 
