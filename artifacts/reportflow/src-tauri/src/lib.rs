@@ -58,7 +58,9 @@ fn dirs_data_dir() -> String {
     }
     #[cfg(target_os = "windows")]
     {
-        let appdata = std::env::var("APPDATA").unwrap_or_else(|_| "C:\\Users\\Public".to_string());
+        let appdata = std::env::var("APPDATA")
+            .or_else(|_| std::env::var("USERPROFILE").map(|p| format!("{}\\AppData\\Roaming", p)))
+            .unwrap_or_else(|_| std::env::temp_dir().to_string_lossy().to_string());
         format!("{}\\ReportFlow", appdata)
     }
     #[cfg(not(any(target_os = "macos", target_os = "windows")))]

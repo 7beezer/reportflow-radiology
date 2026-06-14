@@ -1,9 +1,11 @@
 use anyhow::Result;
 use rusqlite::{Connection, params};
+use std::path::PathBuf;
 
 pub fn open(data_dir: &str) -> Result<Connection> {
-    std::fs::create_dir_all(data_dir)?;
-    let path = format!("{}/reportflow.db", data_dir);
+    let dir = PathBuf::from(data_dir);
+    std::fs::create_dir_all(&dir)?;
+    let path = dir.join("reportflow.db");
     let conn = Connection::open(&path)?;
     conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
     migrate(&conn)?;

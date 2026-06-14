@@ -30,3 +30,9 @@ id = "XBG5Yuxz9ZlWxckrSGAJi"
 uri = "file://artifacts/reportflow/src-tauri/capabilities/default.json"
 type = "unspecified"
 title = "capabilities/default.json — fs:allow-mkdir fix"
+
+[[outputs]]
+id = "Kv5M7CXKtx8IfQHhfENZG"
+uri = "file://reportflow-rs-fixes.tar.gz"
+type = "unspecified"
+title = "Rust fixes (3 files) — extract and copy to src-tauri/src/"

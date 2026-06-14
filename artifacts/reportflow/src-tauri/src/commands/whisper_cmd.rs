@@ -9,8 +9,12 @@ const MODEL_URL: &str =
     "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small.en.bin";
 
 fn models_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home).join(".reportflow").join("models")
+    // USERPROFILE = Windows, HOME = macOS/Linux, temp_dir = universal fallback
+    let home = std::env::var("USERPROFILE")
+        .or_else(|_| std::env::var("HOME"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir());
+    home.join(".reportflow").join("models")
 }
 
 pub fn model_path() -> PathBuf {
