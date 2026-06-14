@@ -3,7 +3,7 @@ import { useParams, useLocation, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   getReport, updateReport, structureReport, finalizeReport, isTauri,
-  checkWhisperModelReady, downloadWhisperModel,
+  checkWhisperModelReady, downloadWhisperModel, getTemplates,
 } from "@/lib/backend";
 import { WhisperRecorder, WebSpeechRecorder, canUseWhisper } from "@/lib/whisper";
 import { Button } from "@/components/ui/button";
@@ -13,8 +13,9 @@ import { toast } from "sonner";
 import {
   Mic, MicOff, Sparkles, CheckCircle, ArrowLeft, Save, Loader2,
   RotateCcw, FileText, Bold, Italic, Underline as UnderlineIcon,
-  List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Type,
+  List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Type, LayoutTemplate,
 } from "lucide-react";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEditor, EditorContent, Editor } from "@tiptap/react";
@@ -131,6 +132,10 @@ export default function Workspace() {
   const [whisperDownloading, setWhisperDownloading] = useState(false);
   const [isProcessingChunk, setIsProcessingChunk] = useState(false);
   const [interimText, setInterimText] = useState("");
+  const [activeTemplateId, setActiveTemplateId] = useState<number | null>(null);
+  const [templateChanged, setTemplateChanged] = useState(false);
+
+  const { data: templates } = useQuery({ queryKey: ["templates"], queryFn: getTemplates });
 
   const whisperRecRef = useRef<WhisperRecorder | null>(null);
   const webSpeechRef = useRef<WebSpeechRecorder | null>(null);
@@ -176,6 +181,12 @@ export default function Workspace() {
       }, 2000);
     },
   });
+
+  useEffect(() => {
+    if (report?.templateId != null) {
+      setActiveTemplateId(report.templateId);
+    }
+  }, [report?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!report || !editor) return;
@@ -279,13 +290,21 @@ export default function Workspace() {
     setIsListening(true);
   };
 
+  const handleTemplateChange = useCallback((value: string) => {
+    const id = value === "none" ? null : parseInt(value, 10);
+    setActiveTemplateId(id);
+    setTemplateChanged(true);
+    updateMut.mutate({ templateId: id });
+  }, [updateMut]);
+
   const handleStructure = async () => {
     if (!rawDictation.trim()) { toast.error("Please add some dictation first."); return; }
     setIsStructuring(true);
+    setTemplateChanged(false);
     try {
       const result = await structureReport(reportId, {
         rawDictation,
-        templateId: report?.templateId ?? undefined,
+        templateId: activeTemplateId ?? undefined,
       });
 
       // Prefer HTML structuredContent; rebuild from sections if it's plain text
@@ -425,6 +444,40 @@ export default function Workspace() {
                 : "Start dictating or type your findings here…"}
               className="flex-1 resize-none text-sm leading-relaxed font-mono border-border/50 focus-visible:ring-primary/30 bg-background"
             />
+
+            {/* Template selector */}
+            {report.status !== "finalized" && (
+              <div className="shrink-0 space-y-1">
+                <div className="flex items-center gap-2">
+                  <LayoutTemplate className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                  <Select
+                    value={activeTemplateId != null ? String(activeTemplateId) : "none"}
+                    onValueChange={handleTemplateChange}
+                  >
+                    <SelectTrigger className="h-8 text-xs flex-1">
+                      <SelectValue placeholder="No template selected" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none" className="text-xs text-muted-foreground">
+                        No template
+                      </SelectItem>
+                      {templates?.map(t => (
+                        <SelectItem key={t.id} value={String(t.id)} className="text-xs">
+                          {t.name}
+                          <span className="ml-1.5 text-muted-foreground">({t.modality})</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                {templateChanged && isStructured && (
+                  <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1 pl-5">
+                    Template changed — re-structure to apply new sections.
+                  </p>
+                )}
+              </div>
+            )}
+
             <Button
               type="button"
               size="default"

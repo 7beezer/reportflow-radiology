@@ -121,6 +121,7 @@ export async function updateReport(
     impression: string;
     structuredContent: string;
     status: string;
+    templateId: number | null;
   }>
 ): Promise<Report> {
   if (isTauri()) return invoke<Report>("update_report", { id, input: data });

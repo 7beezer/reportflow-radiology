@@ -23,6 +23,7 @@ interface HeadingStyle {
   italic: boolean;
   allCaps: boolean;
   color: string;
+  fontFamily: string;
 }
 
 interface SubSection {
@@ -47,11 +48,21 @@ export interface TemplateBlocksV2 {
 // ── Defaults ──────────────────────────────────────────────────────────────────
 
 const DEFAULT_SECTION_STYLE: HeadingStyle = {
-  bold: true, underline: false, italic: false, allCaps: false, color: "#111827",
+  bold: true, underline: false, italic: false, allCaps: false, color: "#111827", fontFamily: "",
 };
 const DEFAULT_SUBSECTION_STYLE: HeadingStyle = {
-  bold: false, underline: false, italic: false, allCaps: false, color: "#374151",
+  bold: false, underline: false, italic: false, allCaps: false, color: "#374151", fontFamily: "",
 };
+
+const FONTS: { label: string; value: string }[] = [
+  { label: "Default", value: "" },
+  { label: "Times New Roman", value: "'Times New Roman', Times, serif" },
+  { label: "Georgia", value: "Georgia, serif" },
+  { label: "Arial", value: "Arial, Helvetica, sans-serif" },
+  { label: "Helvetica", value: "Helvetica, Arial, sans-serif" },
+  { label: "Courier New", value: "'Courier New', Courier, monospace" },
+];
+
 const DEFAULT_SECTIONS: Section[] = [
   { id: "s1", label: "Clinical History", required: true, subsections: [] },
   { id: "s2", label: "Technique", required: false, subsections: [] },
@@ -125,6 +136,7 @@ function toStyle(style: HeadingStyle): React.CSSProperties {
     fontStyle: style.italic ? "italic" : "normal",
     textTransform: style.allCaps ? "uppercase" : "none",
     color: style.color,
+    ...(style.fontFamily ? { fontFamily: style.fontFamily } : {}),
   };
 }
 
@@ -135,13 +147,14 @@ function StylePicker({ label, style, onChange }: {
   style: HeadingStyle;
   onChange: (s: HeadingStyle) => void;
 }) {
-  const toggle = (key: keyof Omit<HeadingStyle, "color">) =>
+  const toggle = (key: "bold" | "italic" | "underline" | "allCaps") =>
     onChange({ ...style, [key]: !style[key] });
 
   return (
     <div className="space-y-2">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <div className="flex items-center gap-3 flex-wrap">
+        {/* Format toggles */}
         <div className="flex items-center border rounded overflow-hidden text-xs">
           {([
             { key: "bold" as const, text: "B", cls: "font-bold" },
@@ -160,6 +173,7 @@ function StylePicker({ label, style, onChange }: {
             ALL
           </button>
         </div>
+        {/* Color dots */}
         <div className="flex items-center gap-1">
           {COLORS.map(c => (
             <button key={c.value} type="button" title={c.name}
@@ -169,7 +183,22 @@ function StylePicker({ label, style, onChange }: {
               style={{ backgroundColor: c.value }} />
           ))}
         </div>
-        <span className="text-sm" style={toStyle(style)}>Preview</span>
+        {/* Font family */}
+        <select
+          value={style.fontFamily ?? ""}
+          onChange={e => onChange({ ...style, fontFamily: e.target.value })}
+          className="text-xs border rounded px-2 py-0.5 h-7 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        >
+          {FONTS.map(f => (
+            <option key={f.value} value={f.value} style={{ fontFamily: f.value || undefined }}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        {/* Live preview */}
+        <span className="text-sm px-2 py-0.5 border rounded bg-background" style={toStyle(style)}>
+          Preview Text
+        </span>
       </div>
     </div>
   );
@@ -353,6 +382,10 @@ interface EditorState {
   sections: Section[];
 }
 
+function withFontFallback(style: Partial<HeadingStyle>): HeadingStyle {
+  return { ...DEFAULT_SECTION_STYLE, ...style, fontFamily: style.fontFamily ?? "" };
+}
+
 function initEditorState(template: Template | null): EditorState {
   if (!template) {
     return {
@@ -369,8 +402,8 @@ function initEditorState(template: Template | null): EditorState {
     return {
       name: template.name, modality,
       description: template.description ?? "",
-      sectionStyle: v2.sectionStyle,
-      subsectionStyle: v2.subsectionStyle,
+      sectionStyle: withFontFallback(v2.sectionStyle),
+      subsectionStyle: withFontFallback(v2.subsectionStyle),
       sections: v2.sections,
     };
   }
