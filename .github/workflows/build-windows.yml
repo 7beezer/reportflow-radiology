@@ -51,16 +51,15 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: artifacts/reportflow
-          tagName: ${{ github.ref_name != '' && github.ref_name || inputs.version }}
-          releaseName: 'ReportFlow ${{ github.ref_name != '' && github.ref_name || inputs.version }}'
+          tagName: app-v__VERSION__
+          releaseName: 'ReportFlow v__VERSION__'
           releaseBody: |
             ## ReportFlow Radiology — Windows Desktop App
 
-            **Download the `.msi` installer below** and run it to install ReportFlow.
+            Download the .msi installer below and run it to install ReportFlow.
 
-            ### First launch
-            - On first use of voice dictation, the app downloads the Whisper speech model (~150 MB).
-            - All transcription runs fully offline after that — no internet required.
+            On first use of voice dictation the app downloads the Whisper speech model (~150 MB).
+            All transcription runs fully offline after that.
           releaseDraft: true
           prerelease: false
           args: --target x86_64-pc-windows-msvc
