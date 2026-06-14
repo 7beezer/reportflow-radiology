@@ -48,3 +48,9 @@ id = "gOWsLLfEem-TxdOboMSl0"
 uri = "file://whisper-windows-fix.tar.gz"
 type = "unspecified"
 title = "Whisper Windows fix (Cargo.toml + whisper_cmd.rs)"
+
+[[outputs]]
+id = "OFBuoJV_C2QxU4vZJo7-M"
+uri = "file://whisper-full-fix.tar.gz"
+type = "unspecified"
+title = "Full whisper restored (Cargo.toml + whisper_cmd.rs)"
