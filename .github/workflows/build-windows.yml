@@ -1,0 +1,66 @@
+name: Build Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'pnpm'
+
+      - name: Install Rust stable (MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'artifacts/reportflow/src-tauri -> target'
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Tauri app
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: artifacts/reportflow
+          tagName: ${{ github.ref_name != '' && github.ref_name || inputs.version }}
+          releaseName: 'ReportFlow ${{ github.ref_name != '' && github.ref_name || inputs.version }}'
+          releaseBody: |
+            ## ReportFlow Radiology — Windows Desktop App
+
+            **Download the `.msi` installer below** and run it to install ReportFlow.
+
+            ### First launch
+            - On first use of voice dictation, the app downloads the Whisper speech model (~150 MB).
+            - All transcription runs fully offline after that — no internet required.
+          releaseDraft: true
+          prerelease: false
+          args: --target x86_64-pc-windows-msvc
