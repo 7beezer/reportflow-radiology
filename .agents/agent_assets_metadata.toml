@@ -24,3 +24,9 @@ id = "ZsF8LIFw0x-ewRXNJbdPh"
 uri = "file://pnpm-workspace.yaml"
 type = "unspecified"
 title = "2. pnpm-workspace.yaml (ROOT)"
+
+[[outputs]]
+id = "XBG5Yuxz9ZlWxckrSGAJi"
+uri = "file://artifacts/reportflow/src-tauri/capabilities/default.json"
+type = "unspecified"
+title = "capabilities/default.json — fs:allow-mkdir fix"
