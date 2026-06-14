@@ -123,12 +123,12 @@ function textOf(nodes: HtmlNode[]): string {
   return nodes.map(n => n.content).join("\n").trim() || "Not provided.";
 }
 
-function renderSectionBody(nodes: HtmlNode[]) {
+function renderSectionBody(nodes: HtmlNode[], subTitleStyle: typeof S.subTitle = S.subTitle) {
   if (nodes.length === 0) return <Text style={S.sectionText}>Not provided.</Text>;
   return (
     <>
       {nodes.map((n, i) => {
-        if (n.type === "h3") return <Text key={i} style={S.subTitle}>{n.content}</Text>;
+        if (n.type === "h3") return <Text key={i} style={subTitleStyle}>{n.content}</Text>;
         if (n.type === "li") return (
           <View key={i} style={S.bulletRow}>
             <Text style={S.bullet}>•</Text>
@@ -150,12 +150,62 @@ function formatDate(dateStr: string): string {
 
 // ── PDF Document ──────────────────────────────────────────────────────────────
 
-interface ReportPDFProps { report: Report; settings: Settings; headerImage?: string | null; signature?: string | null }
+interface TemplateStyleOverrides {
+  h2Color?: string; h2Bold?: boolean; h2Italic?: boolean; h2Underline?: boolean; h2AllCaps?: boolean;
+  h3Color?: string; h3Bold?: boolean; h3Italic?: boolean; h3Underline?: boolean; h3AllCaps?: boolean;
+}
 
-function ReportPDFDoc({ report, settings, headerImage, signature }: ReportPDFProps) {
+function parseTemplateOverrides(blocks: string): TemplateStyleOverrides | null {
+  try {
+    const p = JSON.parse(blocks) as Record<string, unknown>;
+    if (p?.version !== 2) return null;
+    const s2 = (p.sectionStyle || {}) as Record<string, unknown>;
+    const s3 = (p.subsectionStyle || {}) as Record<string, unknown>;
+    return {
+      h2Color: s2.color ? String(s2.color) : undefined,
+      h2Bold: Boolean(s2.bold),
+      h2Italic: Boolean(s2.italic),
+      h2Underline: Boolean(s2.underline),
+      h2AllCaps: Boolean(s2.allCaps),
+      h3Color: s3.color ? String(s3.color) : undefined,
+      h3Bold: Boolean(s3.bold),
+      h3Italic: Boolean(s3.italic),
+      h3Underline: Boolean(s3.underline),
+      h3AllCaps: Boolean(s3.allCaps),
+    };
+  } catch { return null; }
+}
+
+interface ReportPDFProps {
+  report: Report; settings: Settings;
+  headerImage?: string | null; signature?: string | null;
+  templateOverrides?: TemplateStyleOverrides | null;
+}
+
+function ReportPDFDoc({ report, settings, headerImage, signature, templateOverrides }: ReportPDFProps) {
   const clinicName = settings.clinicName || "Radiology Department";
   const radiologistName = settings.radiologistName || "";
   const credentials = settings.radiologistCredentials || "";
+
+  // Build dynamic styles from template overrides
+  const sectionTitleStyle = (templateOverrides ? {
+    ...S.sectionTitle,
+    color: templateOverrides.h2Color || C.sectionTitle,
+    fontWeight: templateOverrides.h2Bold !== false ? "bold" : "normal",
+    fontStyle: templateOverrides.h2Italic ? "italic" : "normal",
+    textDecoration: templateOverrides.h2Underline ? "underline" : "none",
+    textTransform: templateOverrides.h2AllCaps !== false ? "uppercase" : "none",
+    borderBottomColor: templateOverrides.h2Color || C.sectionTitle,
+  } : S.sectionTitle) as typeof S.sectionTitle;
+
+  const subTitleStyle = (templateOverrides ? {
+    ...S.subTitle,
+    color: templateOverrides.h3Color || C.subheading,
+    fontWeight: templateOverrides.h3Bold ? "bold" : "normal",
+    fontStyle: templateOverrides.h3Italic ? "italic" : "normal",
+    textDecoration: templateOverrides.h3Underline ? "underline" : "none",
+    textTransform: templateOverrides.h3AllCaps ? "uppercase" : "none",
+  } : S.subTitle) as typeof S.subTitle;
 
   // Parse HTML structured content into labelled sections
   const sections = report.structuredContent
@@ -209,8 +259,8 @@ function ReportPDFDoc({ report, settings, headerImage, signature }: ReportPDFPro
           {/* Main sections */}
           {mainSections.map((sec) => (
             <View key={sec.heading} style={S.section}>
-              <Text style={S.sectionTitle}>{sec.heading.toUpperCase()}</Text>
-              {renderSectionBody(sec.nodes)}
+              <Text style={sectionTitleStyle}>{sec.heading.toUpperCase()}</Text>
+              {renderSectionBody(sec.nodes, subTitleStyle)}
             </View>
           ))}
 
@@ -218,7 +268,7 @@ function ReportPDFDoc({ report, settings, headerImage, signature }: ReportPDFPro
           {impressionSection && (
             <View style={[S.section, S.impressionBox]}>
               <Text style={S.impressionTitle}>{impressionSection.heading.toUpperCase()}</Text>
-              {renderSectionBody(impressionSection.nodes)}
+              {renderSectionBody(impressionSection.nodes, subTitleStyle)}
             </View>
           )}
 
@@ -247,9 +297,12 @@ function ReportPDFDoc({ report, settings, headerImage, signature }: ReportPDFPro
 }
 
 export async function downloadReportPDF(
-  report: Report, settings: Settings, headerImage?: string | null, signature?: string | null
+  report: Report, settings: Settings,
+  headerImage?: string | null, signature?: string | null,
+  templateBlocks?: string | null,
 ): Promise<void> {
-  const blob = await pdf(<ReportPDFDoc report={report} settings={settings} headerImage={headerImage} signature={signature} />).toBlob();
+  const templateOverrides = templateBlocks ? parseTemplateOverrides(templateBlocks) : null;
+  const blob = await pdf(<ReportPDFDoc report={report} settings={settings} headerImage={headerImage} signature={signature} templateOverrides={templateOverrides} />).toBlob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

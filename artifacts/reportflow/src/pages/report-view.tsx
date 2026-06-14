@@ -1,6 +1,6 @@
 import { useParams, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { getReport, getSettings } from "@/lib/backend";
+import { getReport, getSettings, getTemplates } from "@/lib/backend";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -27,15 +27,45 @@ export default function ReportView() {
     queryFn: getSettings,
   });
 
+  const { data: templates } = useQuery({
+    queryKey: ["templates"],
+    queryFn: getTemplates,
+  });
+
   // Read header image and signature from localStorage
   const headerImage = localStorage.getItem("reportflow:headerImage") || undefined;
   const signature = localStorage.getItem("reportflow:signature") || undefined;
+
+  const activeTemplate = report?.templateId != null
+    ? templates?.find(t => t.id === report.templateId) ?? null
+    : null;
+
+  // Build scoped CSS from template heading styles for the HTML view
+  function parseViewStyleCss(blocks: string): { h2: string; h3: string } | null {
+    try {
+      const p = JSON.parse(blocks) as Record<string, unknown>;
+      if (p?.version !== 2) return null;
+      const toCss = (s: Record<string, unknown>) => {
+        const rules: string[] = [];
+        if (s.color) rules.push(`color: ${String(s.color)} !important`);
+        rules.push(`font-weight: ${s.bold ? "bold" : "normal"} !important`);
+        rules.push(`font-style: ${s.italic ? "italic" : "normal"} !important`);
+        rules.push(`text-decoration: ${s.underline ? "underline" : "none"} !important`);
+        rules.push(`text-transform: ${s.allCaps ? "uppercase" : "none"} !important`);
+        if (s.fontFamily) rules.push(`font-family: ${String(s.fontFamily)} !important`);
+        return rules.join("; ");
+      };
+      return { h2: toCss((p.sectionStyle as Record<string, unknown>) || {}), h3: toCss((p.subsectionStyle as Record<string, unknown>) || {}) };
+    } catch { return null; }
+  }
+
+  const viewStyleCss = activeTemplate ? parseViewStyleCss(activeTemplate.blocks) : null;
 
   const handleExportPDF = async () => {
     if (!report || !settings) return;
     setExporting(true);
     try {
-      await downloadReportPDF(report, settings, headerImage, signature);
+      await downloadReportPDF(report, settings, headerImage, signature, activeTemplate?.blocks ?? null);
       toast.success("PDF exported");
     } catch (err) {
       toast.error(`PDF export failed: ${err}`);
@@ -163,8 +193,7 @@ export default function ReportView() {
 
             {/* Structured content — render HTML from Tiptap if available */}
             {report.structuredContent ? (
-              <div
-                className={[
+              <div id={`rfw-view-${reportId}`} className={[
                   "text-sm leading-relaxed",
                   "[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mt-6 [&_h1]:mb-2",
                   "[&_h2]:text-xs [&_h2]:font-bold [&_h2]:uppercase [&_h2]:tracking-widest",
@@ -174,8 +203,15 @@ export default function ReportView() {
                   "[&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-2",
                   "[&_strong]:font-semibold [&_em]:italic [&_u]:underline",
                 ].join(" ")}
-                dangerouslySetInnerHTML={{ __html: report.structuredContent }}
-              />
+              >
+                {viewStyleCss && (
+                  <style>{`
+                    #rfw-view-${reportId} h2 { ${viewStyleCss.h2} }
+                    #rfw-view-${reportId} h3 { ${viewStyleCss.h3} }
+                  `}</style>
+                )}
+                <div dangerouslySetInnerHTML={{ __html: report.structuredContent }} />
+              </div>
             ) : (
               <>
                 {report.clinicalHistory && <ReportSection title="Clinical History" content={report.clinicalHistory} />}

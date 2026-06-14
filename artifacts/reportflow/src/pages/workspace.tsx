@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useLocation, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
@@ -43,6 +43,19 @@ function TB({ onClick, active, title, children }: {
 }
 
 function Toolbar({ editor }: { editor: Editor | null }) {
+  // Re-render whenever the editor selection or content changes so active states update
+  const [, forceUpdate] = useState(0);
+  useEffect(() => {
+    if (!editor) return;
+    const update = () => forceUpdate(n => n + 1);
+    editor.on("transaction", update);
+    editor.on("selectionUpdate", update);
+    return () => {
+      editor.off("transaction", update);
+      editor.off("selectionUpdate", update);
+    };
+  }, [editor]);
+
   if (!editor) return null;
   const e = editor;
   return (
@@ -93,6 +106,29 @@ function DictationBar({ isListening, isProcessingChunk, interimText, isWhisper }
   );
 }
 
+// ── Template style helper ─────────────────────────────────────────────────────
+
+function parseTemplateStyleCss(blocks: string): { h2: string; h3: string } | null {
+  try {
+    const p = JSON.parse(blocks) as Record<string, unknown>;
+    if (p?.version !== 2) return null;
+    const toCss = (s: Record<string, unknown>) => {
+      const rules: string[] = [];
+      if (s.color) rules.push(`color: ${String(s.color)} !important`);
+      rules.push(`font-weight: ${s.bold ? "bold" : "normal"} !important`);
+      rules.push(`font-style: ${s.italic ? "italic" : "normal"} !important`);
+      rules.push(`text-decoration: ${s.underline ? "underline" : "none"} !important`);
+      rules.push(`text-transform: ${s.allCaps ? "uppercase" : "none"} !important`);
+      if (s.fontFamily) rules.push(`font-family: ${String(s.fontFamily)} !important`);
+      return rules.join("; ");
+    };
+    return {
+      h2: toCss((p.sectionStyle as Record<string, unknown>) || {}),
+      h3: toCss((p.subsectionStyle as Record<string, unknown>) || {}),
+    };
+  } catch { return null; }
+}
+
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 export default function Workspace() {
@@ -136,6 +172,15 @@ export default function Workspace() {
   const [templateChanged, setTemplateChanged] = useState(false);
 
   const { data: templates } = useQuery({ queryKey: ["templates"], queryFn: getTemplates });
+
+  const activeTemplate = useMemo(
+    () => templates?.find(t => t.id === activeTemplateId) ?? null,
+    [templates, activeTemplateId],
+  );
+  const templateStyleCss = useMemo(
+    () => (activeTemplate ? parseTemplateStyleCss(activeTemplate.blocks) : null),
+    [activeTemplate],
+  );
 
   const whisperRecRef = useRef<WhisperRecorder | null>(null);
   const webSpeechRef = useRef<WebSpeechRecorder | null>(null);
@@ -534,10 +579,18 @@ export default function Workspace() {
                   transition={{ duration: 0.25 }}
                   className="mx-auto max-w-[680px] bg-white dark:bg-zinc-950 shadow-md rounded-sm min-h-[860px]"
                 >
-                  <EditorContent
-                    editor={editor}
-                    className="[&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-[860px]"
-                  />
+                  {templateStyleCss && (
+                    <style>{`
+                      #rfw-ed-${reportId} .ProseMirror h2 { ${templateStyleCss.h2} }
+                      #rfw-ed-${reportId} .ProseMirror h3 { ${templateStyleCss.h3} }
+                    `}</style>
+                  )}
+                  <div id={`rfw-ed-${reportId}`}>
+                    <EditorContent
+                      editor={editor}
+                      className="[&_.ProseMirror]:outline-none [&_.ProseMirror]:min-h-[860px]"
+                    />
+                  </div>
                 </motion.div>
               ) : (
                 <motion.div key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }}
