@@ -85,24 +85,23 @@ pub fn create_report(
         None
     };
 
-    let id = {
-        db.execute(
-            "INSERT INTO reports (patient_name, patient_id, modality, study_type, study_date,
-             status, structured_content, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, 'draft', ?6, ?7, ?7)",
-            params![
-                input.patient_name,
-                input.patient_id,
-                input.modality,
-                input.study_type,
-                input.study_date,
-                structured,
-                now,
-            ],
-        )
-        .map_err(|e| e.to_string())?;
-        db.last_insert_rowid()
-    }; // MutexGuard `db` is dropped here, releasing the lock before `state` is moved
+    db.execute(
+        "INSERT INTO reports (patient_name, patient_id, modality, study_type, study_date,
+         status, structured_content, created_at, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'draft', ?6, ?7, ?7)",
+        params![
+            input.patient_name,
+            input.patient_id,
+            input.modality,
+            input.study_type,
+            input.study_date,
+            structured,
+            now,
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    let id = db.last_insert_rowid();
+    drop(db);
 
     get_report(id, state)
 }
