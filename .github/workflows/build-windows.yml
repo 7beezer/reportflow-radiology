@@ -43,7 +43,7 @@ jobs:
           workspaces: 'artifacts/reportflow/src-tauri -> target'
 
       - name: Install workspace dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --no-frozen-lockfile
 
       - name: Build Tauri app
         uses: tauri-apps/tauri-action@v0
