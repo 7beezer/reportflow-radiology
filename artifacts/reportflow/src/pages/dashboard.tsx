@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getReportStats, getReports } from "@/lib/backend";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -21,12 +22,16 @@ export default function Dashboard() {
     queryFn: getReports,
   });
 
-  const byModality = Object.entries(
-    (reports ?? []).reduce<Record<string, number>>((acc, r) => {
-      acc[r.modality] = (acc[r.modality] ?? 0) + 1;
-      return acc;
-    }, {})
-  ).map(([modality, count]) => ({ modality, count }));
+  const byModality = useMemo(
+    () =>
+      Object.entries(
+        (reports ?? []).reduce<Record<string, number>>((acc, r) => {
+          acc[r.modality] = (acc[r.modality] ?? 0) + 1;
+          return acc;
+        }, {})
+      ).map(([modality, count]) => ({ modality, count })),
+    [reports],
+  );
 
   return (
     <div className="p-8 max-w-6xl mx-auto space-y-8">

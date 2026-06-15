@@ -64,6 +64,30 @@ export default defineConfig(async ({ command }) => {
     build: {
       outDir: path.resolve(import.meta.dirname, "dist/public"),
       emptyOutDir: true,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (!id.includes("node_modules")) return undefined;
+            // Heavy PDF engine — loaded lazily on report-view only
+            if (id.includes("@react-pdf")) return "vendor-pdf";
+            // Rich-text editor (tiptap + prosemirror)
+            if (id.includes("@tiptap") || id.includes("prosemirror")) return "vendor-editor";
+            // Charts
+            if (id.includes("recharts") || id.includes("d3-") || id.includes("victory-vendor")) return "vendor-charts";
+            // Animation
+            if (id.includes("framer-motion")) return "vendor-motion";
+            // Icon set (large — split from main bundle)
+            if (id.includes("lucide-react")) return "vendor-icons";
+            // Date utilities
+            if (id.includes("date-fns")) return "vendor-date";
+            // React Query
+            if (id.includes("@tanstack")) return "vendor-query";
+            // React core
+            if (id.includes("react-dom") || id.includes("/react/")) return "vendor-react";
+            return undefined;
+          },
+        },
+      },
     },
     server: {
       port,

@@ -75,7 +75,7 @@ jobs:
 
             Download the `.msi` installer below and run it to install ReportFlow.
 
-            **Voice dictation:** on first use the app downloads the Whisper speech model (~150 MB).
+            **Voice dictation:** on first launch a setup dialog guides you through downloading the Whisper speech model (~244 MB).
             All transcription runs fully offline after that — no internet required.
           releaseDraft: true
           prerelease: false

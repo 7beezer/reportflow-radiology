@@ -1,19 +1,21 @@
-import { Component, ReactNode, useEffect } from "react";
+import { Component, ReactNode, useEffect, lazy, Suspense } from "react";
 import { isTauri } from "@/lib/backend";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import NotFound from "@/pages/not-found";
+import { Loader2 } from "lucide-react";
 import { AppLayout } from "@/components/layout";
-import Dashboard from "@/pages/dashboard";
-import NewReport from "@/pages/new-report";
-import Workspace from "@/pages/workspace";
-import ReportView from "@/pages/report-view";
-import ReportsList from "@/pages/reports-list";
-import Templates from "@/pages/templates";
-import Settings from "@/pages/settings";
 import { WhisperOnboardingDialog } from "@/components/whisper-onboarding-dialog";
+
+const NotFound  = lazy(() => import("@/pages/not-found"));
+const Dashboard = lazy(() => import("@/pages/dashboard"));
+const NewReport = lazy(() => import("@/pages/new-report"));
+const Workspace = lazy(() => import("@/pages/workspace"));
+const ReportView  = lazy(() => import("@/pages/report-view"));
+const ReportsList = lazy(() => import("@/pages/reports-list"));
+const Templates = lazy(() => import("@/pages/templates"));
+const Settings  = lazy(() => import("@/pages/settings"));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -59,25 +61,34 @@ class ErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryStat
   }
 }
 
+function PageLoader() {
+  return (
+    <div className="flex items-center justify-center h-full min-h-[200px]">
+      <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+    </div>
+  );
+}
+
 function Router() {
   return (
-    <Switch>
-      <Route path="/" component={Dashboard} />
-      <Route path="/reports/new" component={NewReport} />
-      <Route path="/reports/:id/workspace" component={Workspace} />
-      <Route path="/reports/:id" component={ReportView} />
-      <Route path="/reports" component={ReportsList} />
-      <Route path="/templates" component={Templates} />
-      <Route path="/settings" component={Settings} />
-      <Route component={NotFound} />
-    </Switch>
+    <Suspense fallback={<PageLoader />}>
+      <Switch>
+        <Route path="/" component={Dashboard} />
+        <Route path="/reports/new" component={NewReport} />
+        <Route path="/reports/:id/workspace" component={Workspace} />
+        <Route path="/reports/:id" component={ReportView} />
+        <Route path="/reports" component={ReportsList} />
+        <Route path="/templates" component={Templates} />
+        <Route path="/settings" component={Settings} />
+        <Route component={NotFound} />
+      </Switch>
+    </Suspense>
   );
 }
 
 function TauriSetup() {
   useEffect(() => {
     if (!isTauri()) return;
-    // Disable browser context menu so the desktop app feels native
     const handler = (e: MouseEvent) => e.preventDefault();
     document.addEventListener("contextmenu", handler);
     return () => document.removeEventListener("contextmenu", handler);

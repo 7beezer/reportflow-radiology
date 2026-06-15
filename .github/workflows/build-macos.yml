@@ -1,0 +1,72 @@
+name: Build macOS Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'artifacts/reportflow/src-tauri -> target'
+          cache-on-failure: true
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Tauri app (universal binary)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: artifacts/reportflow
+          tagName: app-v__VERSION__
+          releaseName: 'ReportFlow v__VERSION__'
+          releaseBody: |
+            ## ReportFlow Radiology — macOS Desktop App
+
+            Download the `.dmg` file below and drag ReportFlow to your Applications folder.
+
+            **Universal binary** — runs natively on Apple Silicon (M1/M2/M3/M4) and Intel Macs.
+
+            **Voice dictation:** on first launch a setup dialog guides you through downloading
+            the Whisper speech model (~244 MB). All transcription runs fully offline after that —
+            no internet required during dictation.
+
+            > **Gatekeeper note:** because the app is unsigned, macOS may block it on first open.
+            > Right-click the app → **Open** → **Open** to proceed. This only happens once.
+          releaseDraft: true
+          prerelease: false
+          args: --target universal-apple-darwin

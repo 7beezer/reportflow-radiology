@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { getReports, deleteReport } from "@/lib/backend";
@@ -55,15 +55,19 @@ export default function ReportsList() {
     onError: () => toast.error("Failed to delete report"),
   });
 
-  const reports = (allReports ?? []).filter(r => {
-    if (statusFilter !== "all" && r.status !== statusFilter) return false;
-    if (modalityFilter !== "all" && r.modality !== modalityFilter) return false;
-    if (search) {
-      const q = search.toLowerCase();
-      if (!r.patientName.toLowerCase().includes(q) && !r.patientId.toLowerCase().includes(q)) return false;
-    }
-    return true;
-  });
+  const reports = useMemo(
+    () =>
+      (allReports ?? []).filter(r => {
+        if (statusFilter !== "all" && r.status !== statusFilter) return false;
+        if (modalityFilter !== "all" && r.modality !== modalityFilter) return false;
+        if (search) {
+          const q = search.toLowerCase();
+          if (!r.patientName.toLowerCase().includes(q) && !r.patientId.toLowerCase().includes(q)) return false;
+        }
+        return true;
+      }),
+    [allReports, statusFilter, modalityFilter, search],
+  );
 
   const handleDelete = () => {
     if (!deleteId) return;
