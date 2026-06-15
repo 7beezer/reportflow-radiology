@@ -60,8 +60,7 @@ jobs:
             exit 1
           fi
           if ! grep -q 'GGML_NATIVE' "$WHISPER_SYS"; then
-            sed -i '' 's/\.define("WHISPER_BUILD_EXAMPLES", "OFF")/\.define("WHISPER_BUILD_EXAMPLES", "OFF")\
-        .define("GGML_NATIVE", "OFF")/' "$WHISPER_SYS"
+            perl -i -pe 's/\.define\("WHISPER_BUILD_EXAMPLES", "OFF"\)/\.define("WHISPER_BUILD_EXAMPLES", "OFF")\n        .define("GGML_NATIVE", "OFF")/' "$WHISPER_SYS"
             echo "Patched $WHISPER_SYS (GGML_NATIVE=OFF)"
           else
             echo "whisper-rs-sys already sets GGML_NATIVE"
