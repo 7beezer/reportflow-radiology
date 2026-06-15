@@ -13,6 +13,7 @@ import ReportView from "@/pages/report-view";
 import ReportsList from "@/pages/reports-list";
 import Templates from "@/pages/templates";
 import Settings from "@/pages/settings";
+import { WhisperOnboardingDialog } from "@/components/whisper-onboarding-dialog";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -90,6 +91,7 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <TauriSetup />
+          <WhisperOnboardingDialog />
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <AppLayout>
               <Router />
