@@ -83,6 +83,7 @@ const MIN_SAMPLES = 3200;       // ~0.2 s at 16 kHz — skip silent/tiny chunks
 export class WhisperRecorder {
   private mediaRecorder: MediaRecorder | null = null;
   private pendingChunks: Blob[] = [];
+  private recordedMimeType = "audio/webm";
   private stream: MediaStream | null = null;
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private callbacks: WhisperCallbacks | null = null;
@@ -94,10 +95,15 @@ export class WhisperRecorder {
     this.pendingChunks = [];
 
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-      ? "audio/webm;codecs=opus"
-      : "audio/webm";
-    this.mediaRecorder = new MediaRecorder(this.stream, { mimeType });
+    // Prefer webm/opus (Chromium/WebView2/Linux), fall back to mp4 (macOS WKWebView),
+    // then empty string so the browser picks its own native default.
+    const mimeType =
+      MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" :
+      MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" :
+      MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" :
+      "";
+    this.recordedMimeType = mimeType || "audio/webm";
+    this.mediaRecorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined);
     this.mediaRecorder.ondataavailable = (e) => {
       if (e.data.size > 0) this.pendingChunks.push(e.data);
     };
@@ -113,7 +119,7 @@ export class WhisperRecorder {
     const blobs = this.pendingChunks.splice(0); // take all, clear
     this.callbacks.onProcessing(true);
     try {
-      const blob = new Blob(blobs, { type: "audio/webm" });
+      const blob = new Blob(blobs, { type: this.recordedMimeType });
       const pcm = await resampleTo16kHzMono(blob);
       if (pcm.length < MIN_SAMPLES) return; // too short / silent
       const text = await transcribeAudio(Array.from(pcm), "en");
