@@ -6,6 +6,12 @@ use tauri::State;
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
+    // Ensure the row exists so a fresh DB never returns "no rows"
+    db.execute(
+        "INSERT OR IGNORE INTO settings (id, default_model) VALUES (1, 'meta-llama/llama-3.3-70b-instruct:free')",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
     db.query_row(
         "SELECT id, clinic_name, radiologist_name, radiologist_credentials,
          openrouter_api_key, default_model FROM settings WHERE id = 1",
@@ -30,6 +36,12 @@ pub fn update_settings(
     state: State<'_, AppState>,
 ) -> Result<Settings, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
+    // Guarantee the settings row exists before updating
+    db.execute(
+        "INSERT OR IGNORE INTO settings (id, default_model) VALUES (1, 'meta-llama/llama-3.3-70b-instruct:free')",
+        [],
+    )
+    .map_err(|e| e.to_string())?;
     db.execute(
         "UPDATE settings SET
             clinic_name             = COALESCE(?1, clinic_name),

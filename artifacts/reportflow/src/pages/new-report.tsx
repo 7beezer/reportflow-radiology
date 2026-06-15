@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
-const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "Fluoroscopy", "Other"] as const;
+const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "PET-CT", "Fluoroscopy", "Mammography", "Nuclear Medicine", "Other"] as const;
 type Modality = typeof MODALITIES[number];
 
 const formSchema = z.object({

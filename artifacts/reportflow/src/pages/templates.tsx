@@ -80,7 +80,7 @@ const COLORS = [
   { name: "Purple", value: "#6b21a8" },
 ];
 
-const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "Fluoroscopy", "General"] as const;
+const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "PET-CT", "Fluoroscopy", "Mammography", "Nuclear Medicine", "General"] as const;
 type ModalityKey = typeof MODALITIES[number];
 
 const MODALITY_COLORS: Record<string, string> = {
@@ -89,7 +89,10 @@ const MODALITY_COLORS: Record<string, string> = {
   "X-Ray": "bg-slate-50 text-slate-700 border-slate-200",
   Ultrasound: "bg-cyan-50 text-cyan-700 border-cyan-200",
   PET: "bg-orange-50 text-orange-700 border-orange-200",
+  "PET-CT": "bg-amber-50 text-amber-700 border-amber-200",
   Fluoroscopy: "bg-yellow-50 text-yellow-700 border-yellow-200",
+  Mammography: "bg-pink-50 text-pink-700 border-pink-200",
+  "Nuclear Medicine": "bg-teal-50 text-teal-700 border-teal-200",
   General: "bg-green-50 text-green-700 border-green-200",
 };
 

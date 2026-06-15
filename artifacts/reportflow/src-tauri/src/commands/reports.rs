@@ -109,23 +109,46 @@ pub fn create_report(
 }
 
 fn generate_template_content(template: &Template) -> String {
-    let blocks: Vec<serde_json::Value> =
-        serde_json::from_str(&template.blocks).unwrap_or_default();
+    let parsed: serde_json::Value =
+        serde_json::from_str(&template.blocks).unwrap_or(serde_json::Value::Null);
+
     let mut html = String::new();
-    for block in &blocks {
-        if let Some(heading) = block.get("heading").and_then(|v| v.as_str()) {
-            html.push_str(&format!("<h2>{}</h2><p></p>", heading));
-            if let Some(subs) = block.get("subheadings").and_then(|v| v.as_array()) {
-                for sub in subs {
-                    if let Some(s) = sub.as_str() {
-                        html.push_str(&format!("<h3>{}</h3><p></p>", s));
+
+    // V2 format: {version:2, sections:[{label, subsections:[{label}]}]}
+    if parsed.get("version").and_then(|v| v.as_u64()) == Some(2) {
+        if let Some(sections) = parsed.get("sections").and_then(|s| s.as_array()) {
+            for section in sections {
+                if let Some(label) = section.get("label").and_then(|v| v.as_str()) {
+                    html.push_str(&format!("<h2>{}</h2><p></p>", label));
+                    if let Some(subs) = section.get("subsections").and_then(|v| v.as_array()) {
+                        for sub in subs {
+                            if let Some(s) = sub.get("label").and_then(|v| v.as_str()) {
+                                html.push_str(&format!("<h3>{}</h3><p></p>", s));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else if let Some(blocks) = parsed.as_array() {
+        // Legacy format: [{heading, subheadings:[str]}]
+        for block in blocks {
+            if let Some(heading) = block.get("heading").and_then(|v| v.as_str()) {
+                html.push_str(&format!("<h2>{}</h2><p></p>", heading));
+                if let Some(subs) = block.get("subheadings").and_then(|v| v.as_array()) {
+                    for sub in subs {
+                        if let Some(s) = sub.as_str() {
+                            html.push_str(&format!("<h3>{}</h3><p></p>", s));
+                        }
                     }
                 }
             }
         }
     }
+
     if html.is_empty() {
-        html = "<h2>Clinical History</h2><p></p><h2>Findings</h2><p></p><h2>Impression</h2><p></p>".to_string();
+        html = "<h2>Clinical History</h2><p></p><h2>Findings</h2><p></p><h2>Impression</h2><p></p>"
+            .to_string();
     }
     html
 }
