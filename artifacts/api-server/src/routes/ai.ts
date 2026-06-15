@@ -106,47 +106,33 @@ Rules:
     });
   }
 
-  async function callOpenRouterWithRetry(modelName: string): Promise<{ response: Response; waitMs: number }> {
-    const response = await callOpenRouter(modelName);
-    if (response.ok) return { response, waitMs: 0 };
-    if (response.status === 429 || response.status === 529) {
-      const retryAfter = response.headers.get("retry-after");
-      const waitMs = retryAfter ? Math.min(parseInt(retryAfter, 10) * 1000, 30000) : 10000;
-      return { response, waitMs };
-    }
-    return { response, waitMs: 0 };
-  }
-
   try {
-    // Try primary model with optional retry
-    let { response, waitMs } = await callOpenRouterWithRetry(model);
-    if (waitMs > 0) {
-      req.log.warn({ status: response.status, model, waitMs }, "Rate limited; retrying after delay");
-      await new Promise(r => setTimeout(r, waitMs));
-      response = await callOpenRouter(model);
-    }
+    // Try primary model; if rate-limited, immediately try fallbacks (no server-side waiting)
+    let response = await callOpenRouter(model);
 
-    if (!response.ok) {
-      // Try fallback models with retry logic
+    if (!response.ok && (response.status === 429 || response.status === 529)) {
+      req.log.warn({ status: response.status, model }, "Primary model rate-limited; trying fallbacks immediately");
       for (const fallbackModel of FALLBACK_MODELS) {
         if (fallbackModel === model) continue;
-        let { response: fbResponse, waitMs: fbWait } = await callOpenRouterWithRetry(fallbackModel);
-        if (fbWait > 0) {
-          req.log.warn({ status: fbResponse.status, model: fallbackModel, waitMs: fbWait }, "Fallback rate limited; retrying after delay");
-          await new Promise(r => setTimeout(r, fbWait));
-          fbResponse = await callOpenRouter(fallbackModel);
-        }
-        if (fbResponse.ok) {
-          response = fbResponse;
-          break;
-        }
+        const fbResponse = await callOpenRouter(fallbackModel);
+        if (fbResponse.ok) { response = fbResponse; break; }
+        if (fbResponse.status !== 429 && fbResponse.status !== 529) { response = fbResponse; break; }
+        req.log.warn({ status: fbResponse.status, model: fallbackModel }, "Fallback also rate-limited");
       }
     }
 
     if (!response.ok) {
+      if (response.status === 429 || response.status === 529) {
+        // All models rate-limited — tell client to show a countdown and retry
+        const retryAfterHeader = response.headers.get("retry-after");
+        const retryAfterSeconds = retryAfterHeader ? Math.min(parseInt(retryAfterHeader, 10), 60) : 15;
+        req.log.warn({ retryAfterSeconds }, "All models rate-limited; returning RATE_LIMITED to client");
+        res.status(429).json({ error: `RATE_LIMITED:${retryAfterSeconds}` });
+        return;
+      }
       const errorText = await response.text();
       req.log.error({ status: response.status, error: errorText }, "OpenRouter API error");
-      res.status(502).json({ error: "AI service is currently rate-limited. Please wait 30 seconds and try again." });
+      res.status(502).json({ error: "AI service error. Please try again." });
       return;
     }
 

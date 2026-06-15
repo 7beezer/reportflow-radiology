@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import {
   Mic, MicOff, Sparkles, CheckCircle, ArrowLeft, Save, Loader2,
   RotateCcw, FileText, Bold, Italic, Underline as UnderlineIcon,
-  List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Type, LayoutTemplate, Eye,
+  List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Type, LayoutTemplate, Eye, Clock, X,
 } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
@@ -174,6 +174,8 @@ export default function Workspace() {
   const [isSaving, setIsSaving] = useState(false);
   const [isStructured, setIsStructured] = useState(false);
   const [isStructuring, setIsStructuring] = useState(false);
+  const [retryCountdown, setRetryCountdown] = useState<number | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [whisperReady, setWhisperReady] = useState(false);
   const [whisperDownloading, setWhisperDownloading] = useState(false);
   const [whisperDownloadPercent, setWhisperDownloadPercent] = useState<number | null>(null);
@@ -367,8 +369,37 @@ export default function Workspace() {
     updateMut.mutate({ templateId: id });
   }, [updateMut]);
 
-  const handleStructure = async () => {
+  // Use a ref so startRetryCountdown can call handleStructure without circular deps
+  const handleStructureRef = useRef<() => void>(() => {});
+
+  const startRetryCountdown = useCallback((seconds: number) => {
+    if (retryTimerRef.current) clearInterval(retryTimerRef.current);
+    setRetryCountdown(seconds);
+    let remaining = seconds;
+    retryTimerRef.current = setInterval(() => {
+      remaining -= 1;
+      setRetryCountdown(remaining);
+      if (remaining <= 0) {
+        clearInterval(retryTimerRef.current!);
+        retryTimerRef.current = null;
+        setRetryCountdown(null);
+        handleStructureRef.current();
+      }
+    }, 1000);
+  }, []);
+
+  const cancelRetry = useCallback(() => {
+    if (retryTimerRef.current) { clearInterval(retryTimerRef.current); retryTimerRef.current = null; }
+    setRetryCountdown(null);
+  }, []);
+
+  // Cleanup on unmount
+  useEffect(() => () => { if (retryTimerRef.current) clearInterval(retryTimerRef.current); }, []);
+
+  const handleStructure = useCallback(async () => {
     if (!rawDictation.trim()) { toast.error("Please add some dictation first."); return; }
+    if (retryTimerRef.current) { clearInterval(retryTimerRef.current); retryTimerRef.current = null; }
+    setRetryCountdown(null);
     setIsStructuring(true);
     setTemplateChanged(false);
     try {
@@ -405,10 +436,21 @@ export default function Workspace() {
           : typeof err === "string"
             ? err
             : "Failed to structure report. Please try again.";
+
+      // Detect rate-limit sentinel: "RATE_LIMITED:N"
+      const m = msg.match(/^RATE_LIMITED:(\d+)/);
+      if (m) {
+        const secs = parseInt(m[1], 10);
+        setIsStructuring(false);
+        startRetryCountdown(secs);
+        return;
+      }
       toast.error(msg);
-    }
-    finally { setIsStructuring(false); }
-  };
+    } finally { setIsStructuring(false); }
+  }, [rawDictation, reportId, activeTemplateId, editor, updateMut, queryClient, startRetryCountdown]);
+
+  // Keep the ref in sync
+  useEffect(() => { handleStructureRef.current = handleStructure; }, [handleStructure]);
 
   const handleFinalize = async () => {
     if (!isStructured) { toast.error("Please structure the report before finalizing."); return; }
@@ -574,17 +616,32 @@ export default function Workspace() {
               </div>
             )}
 
-            <Button
-              type="button"
-              size="default"
-              onClick={handleStructure}
-              disabled={isStructuring || !rawDictation.trim()}
-              className="shrink-0 w-full font-medium shadow-sm active:scale-[0.99] transition-transform"
-            >
-              {isStructuring
-                ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Structuring with AI…</>
-                : <><Sparkles className="h-4 w-4 mr-2" />Structure with AI</>}
-            </Button>
+            <div className="flex flex-col gap-1.5">
+              <Button
+                type="button"
+                size="default"
+                onClick={retryCountdown !== null ? cancelRetry : handleStructure}
+                disabled={isStructuring || (!rawDictation.trim() && retryCountdown === null)}
+                className={cn(
+                  "shrink-0 w-full font-medium shadow-sm active:scale-[0.99] transition-all",
+                  retryCountdown !== null && "bg-amber-500 hover:bg-amber-600 text-white border-amber-500",
+                )}
+              >
+                {isStructuring ? (
+                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Structuring with AI…</>
+                ) : retryCountdown !== null ? (
+                  <><Clock className="h-4 w-4 mr-2 animate-pulse" />Rate limited — retrying in {retryCountdown}s</>
+                ) : (
+                  <><Sparkles className="h-4 w-4 mr-2" />Structure with AI</>
+                )}
+              </Button>
+              {retryCountdown !== null && (
+                <p className="text-[11px] text-center text-muted-foreground">
+                  Free AI models have a cooldown. Auto-retrying shortly —{" "}
+                  <button type="button" onClick={cancelRetry} className="underline hover:text-foreground">cancel</button>
+                </p>
+              )}
+            </div>
           </div>
         </div>
 
@@ -621,6 +678,30 @@ export default function Workspace() {
                     <p className="text-sm font-medium text-foreground">AI is structuring your report…</p>
                     <p className="text-xs mt-1">This may take 5–15 seconds on free models.</p>
                   </div>
+                </motion.div>
+              ) : retryCountdown !== null ? (
+                <motion.div key="ratelimit" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+                  className="flex flex-col items-center justify-center gap-5 py-20 text-muted-foreground">
+                  <div className="relative flex items-center justify-center w-20 h-20">
+                    <svg className="absolute inset-0 -rotate-90" viewBox="0 0 80 80">
+                      <circle cx="40" cy="40" r="34" fill="none" stroke="currentColor" strokeOpacity="0.1" strokeWidth="6" />
+                      <circle cx="40" cy="40" r="34" fill="none" stroke="rgb(245,158,11)" strokeWidth="6"
+                        strokeDasharray={`${2 * Math.PI * 34}`}
+                        strokeDashoffset={`${2 * Math.PI * 34 * (retryCountdown / 15)}`}
+                        strokeLinecap="round" style={{ transition: "stroke-dashoffset 1s linear" }} />
+                    </svg>
+                    <span className="text-xl font-bold text-amber-500">{retryCountdown}</span>
+                  </div>
+                  <div className="text-center space-y-1">
+                    <p className="text-sm font-semibold text-foreground">Free AI rate limit reached</p>
+                    <p className="text-xs max-w-[240px]">
+                      All models are cooling down. Retrying automatically in {retryCountdown} second{retryCountdown !== 1 ? "s" : ""}…
+                    </p>
+                  </div>
+                  <button type="button" onClick={cancelRetry}
+                    className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors underline-offset-2 hover:underline">
+                    <X className="h-3 w-3" />Cancel and retry manually
+                  </button>
                 </motion.div>
               ) : isStructured ? (
                 <motion.div

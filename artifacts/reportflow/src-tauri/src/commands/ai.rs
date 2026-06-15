@@ -100,49 +100,45 @@ Rules:
 
     let client = reqwest::Client::new();
 
-    let mut structured = try_openrouter_with_retry(&client, &api_key, &model, &system_prompt, &user_prompt).await;
+    // Try primary model immediately; if rate-limited, try fallbacks without sleeping
+    let primary = try_openrouter(&client, &api_key, &model, &system_prompt, &user_prompt).await;
 
-    // If primary failed, try fallback models with retry
-    if structured.is_err() {
-        let mut last_err = String::new();
-        for &fb_model in FALLBACK_MODELS {
-            if fb_model == model {
-                continue;
+    let structured = match primary {
+        Ok(s) => s,
+        Err(ref primary_err) if primary_err.contains("HTTP 429") || primary_err.contains("HTTP 529") => {
+            // Try each fallback immediately (no sleep)
+            let mut fallback_result: Option<StructuredReport> = None;
+            let mut all_rate_limited = true;
+            for &fb_model in FALLBACK_MODELS {
+                if fb_model == model.as_str() {
+                    continue;
+                }
+                match try_openrouter(&client, &api_key, fb_model, &system_prompt, &user_prompt).await {
+                    Ok(s) => {
+                        all_rate_limited = false;
+                        fallback_result = Some(s);
+                        break;
+                    }
+                    Err(e) if e.contains("HTTP 429") || e.contains("HTTP 529") => {
+                        // still rate-limited, keep trying
+                    }
+                    Err(e) => {
+                        all_rate_limited = false;
+                        return Err(format!("AI error: {}", e));
+                    }
+                }
             }
-            match try_openrouter_with_retry(&client, &api_key, fb_model, &system_prompt, &user_prompt).await {
-                Ok(s) => { structured = Ok(s); break; }
-                Err(e) => { last_err = e; }
+            if all_rate_limited {
+                // Return a sentinel so the frontend can show a countdown + auto-retry
+                return Err("RATE_LIMITED:15".to_string());
             }
+            fallback_result.expect("fallback_result must be Some when all_rate_limited=false")
         }
-        if structured.is_err() {
-            return Err(format!("AI structuring failed — {}. Please try again.", last_err));
-        }
-    }
+        Err(e) => return Err(format!("AI structuring failed — {}. Please try again.", e)),
+    };
 
-    let structured = structured.unwrap();
     persist_structured(report_id, &structured, &state)?;
     Ok(structured)
-}
-
-/// Try a single OpenRouter call. If 429/529, read the Retry-After header, sleep,
-/// then retry once. On non-429 errors, returns immediately.
-async fn try_openrouter_with_retry(
-    client: &reqwest::Client,
-    api_key: &str,
-    model: &str,
-    system_prompt: &str,
-    user_prompt: &str,
-) -> Result<StructuredReport, String> {
-    match try_openrouter(client, api_key, model, system_prompt, user_prompt).await {
-        Ok(s) => Ok(s),
-        Err(e) if e.contains("HTTP 429") || e.contains("HTTP 529") => {
-            // Wait 10 s (or up to 30 s) then retry once
-            let wait_secs = 10;
-            tokio::time::sleep(tokio::time::Duration::from_secs(wait_secs)).await;
-            try_openrouter(client, api_key, model, system_prompt, user_prompt).await
-        }
-        Err(e) => Err(e),
-    }
 }
 
 async fn try_openrouter(

@@ -36,7 +36,6 @@ export default function Settings() {
   const [radiologistName, setRadiologistName] = useState("");
   const [radiologistCredentials, setRadiologistCredentials] = useState("");
   const [openrouterApiKey, setOpenrouterApiKey] = useState("");
-  const [defaultModel, setDefaultModel] = useState("meta-llama/llama-3.3-70b-instruct:free");
   const [showApiKey, setShowApiKey] = useState(false);
 
   // Header style (stored in localStorage)
@@ -58,7 +57,6 @@ export default function Settings() {
       setRadiologistName(settings.radiologistName ?? "");
       setRadiologistCredentials(settings.radiologistCredentials ?? "");
       setOpenrouterApiKey(settings.openrouterApiKey ?? "");
-      setDefaultModel(settings.defaultModel ?? "meta-llama/llama-3.3-70b-instruct:free");
     }
     // Load from localStorage
     setHeaderImage(localStorage.getItem("reportflow:headerImage"));
@@ -72,7 +70,7 @@ export default function Settings() {
   };
 
   const handleSaveAI = () => {
-    updateMut.mutate({ openrouterApiKey, defaultModel });
+    updateMut.mutate({ openrouterApiKey });
   };
 
   // ── Header style ──────────────────────────────────────────────────────────
@@ -362,11 +360,6 @@ export default function Settings() {
                   <a href="https://openrouter.ai" target="_blank" rel="noreferrer" className="text-primary hover:underline">openrouter.ai</a>
                 </p>
               </div>
-              <Separator />
-              <Field label="AI Model" value={defaultModel} onChange={setDefaultModel}
-                placeholder="meta-llama/llama-3.3-70b-instruct:free"
-                description='Default free model. Any model slug from openrouter.ai/models works.' />
-
               <div className="p-3 rounded-lg bg-primary/5 border border-primary/15 text-sm text-muted-foreground space-y-2">
                 <p className="font-medium text-foreground">How AI structuring works</p>
                 <p>
@@ -375,9 +368,8 @@ export default function Settings() {
                   into a rich text document you can freely edit.
                 </p>
                 <p className="text-xs">
-                  Fallback chain: if the primary model is rate-limited, it automatically tries
-                  <code className="font-mono bg-muted px-1 rounded ml-1">gemma-4-31b-it:free</code> →
-                  <code className="font-mono bg-muted px-1 rounded ml-1">llama-3.2-3b-instruct:free</code>.
+                  ReportFlow automatically tries multiple free models in sequence. If all are temporarily
+                  rate-limited, a countdown timer appears and retries for you — no action needed.
                 </p>
               </div>
             </CardContent>
