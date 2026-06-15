@@ -1,6 +1,0 @@
-# whisper-rs requires C++ stdlib + Accelerate on macOS (see whisper-rs BUILDING.md)
-[target.aarch64-apple-darwin]
-rustflags = ["-lc++", "-framework", "Accelerate"]
-
-[target.x86_64-apple-darwin]
-rustflags = ["-lc++", "-framework", "Accelerate"]
