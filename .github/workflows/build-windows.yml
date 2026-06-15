@@ -88,11 +88,20 @@ jobs:
           prerelease: false
           args: --target x86_64-pc-windows-msvc
 
-      # Manual run: build only — installers appear under Actions → Artifacts.
+      # Manual run: build only — installers uploaded as workflow artifacts below.
       - name: Build Tauri app (manual)
         if: github.event_name == 'workflow_dispatch'
         uses: tauri-apps/tauri-action@v0
         with:
           projectPath: artifacts/reportflow
-          uploadWorkflowArtifacts: true
           args: --target x86_64-pc-windows-msvc
+
+      - name: Upload Windows installers
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ReportFlow-windows-installers
+          path: |
+            artifacts/reportflow/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
+            artifacts/reportflow/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          retention-days: 30
