@@ -440,23 +440,44 @@ export default function Workspace() {
       queryClient.invalidateQueries({ queryKey: ["report", reportId] });
       toast.success("Report structured — review and edit as needed.");
     } catch (err) {
-      // Tauri errors surface as plain strings; web errors as Error objects
-      const msg =
+      // Extract raw message — Tauri rejects with plain strings, web with Error objects
+      const rawMsg =
         err instanceof Error
           ? err.message
           : typeof err === "string"
             ? err
-            : "Failed to structure report. Please try again.";
+            : "";
 
-      // Detect rate-limit sentinel: "RATE_LIMITED:N"
-      const m = msg.match(/^RATE_LIMITED:(\d+)/);
+      // Rate-limit sentinel: "RATE_LIMITED:N"
+      const m = rawMsg.match(/^RATE_LIMITED:(\d+)/);
       if (m) {
         const secs = parseInt(m[1], 10);
         setIsStructuring(false);
         startRetryCountdown(secs);
         return;
       }
-      toast.error(msg);
+
+      // Map low-level network / offline errors to a friendly message
+      const lower = rawMsg.toLowerCase();
+      const isNetworkError =
+        !navigator.onLine ||
+        lower.includes("failed to fetch") ||
+        lower.includes("network request failed") ||
+        lower.includes("networkerror") ||
+        lower.includes("connection failed") ||
+        lower.includes("tcp connect") ||
+        lower.includes("dns error") ||
+        lower.includes("connection refused") ||
+        lower.includes("network is unreachable") ||
+        lower.includes("no route to host") ||
+        lower.includes("err_internet_disconnected") ||
+        lower.includes("err_network");
+
+      toast.error(
+        isNetworkError
+          ? "You appear to be offline. Check your connection and try again."
+          : rawMsg || "Failed to structure report. Please try again.",
+      );
     } finally { setIsStructuring(false); }
   }, [rawDictation, reportId, activeTemplateId, editor, updateMut, queryClient, startRetryCountdown]);
 

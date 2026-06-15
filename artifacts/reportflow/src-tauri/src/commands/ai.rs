@@ -166,7 +166,13 @@ async fn try_openrouter(
         .json(&body)
         .send()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            if e.is_connect() || e.is_timeout() {
+                "Connection failed — check your internet connection".to_string()
+            } else {
+                e.to_string()
+            }
+        })?;
 
     let status = resp.status();
     if !status.is_success() {
