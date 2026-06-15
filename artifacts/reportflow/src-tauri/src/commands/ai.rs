@@ -157,10 +157,46 @@ async fn try_openrouter(
         .map_err(|e| e.to_string())?;
 
     let status = resp.status();
-    if !status.is_success() {
-        // Surface rate-limit errors explicitly so the caller can relay them
-        return Err(format!("OpenRouter HTTP {}", status.as_u16()));
-    }
+
+    // --- Auto-retry on rate-limit (429 / 529) ---
+    let resp = if status.as_u16() == 429 || status.as_u16() == 529 {
+        // Try to read Retry-After from the response body metadata
+        let wait_ms: u64 = {
+            let mut ms = 12_000u64; // safe default
+            if let Ok(body) = resp.json::<serde_json::Value>().await {
+                if let Some(secs) = body
+                    .pointer("/error/metadata/retry_after_seconds")
+                    .and_then(|v| v.as_f64())
+                {
+                    ms = ((secs * 1_000.0).ceil() as u64 + 500).min(20_000);
+                }
+            }
+            ms
+        };
+        tokio::time::sleep(tokio::time::Duration::from_millis(wait_ms)).await;
+
+        // One retry after the wait
+        let resp2 = client
+            .post("https://openrouter.ai/api/v1/chat/completions")
+            .header("Authorization", format!("Bearer {}", api_key))
+            .header("Content-Type", "application/json")
+            .header("HTTP-Referer", "https://reportflow.app")
+            .header("X-Title", "ReportFlow Radiology")
+            .json(&body)
+            .send()
+            .await
+            .map_err(|e| e.to_string())?;
+
+        if !resp2.status().is_success() {
+            return Err(format!("OpenRouter HTTP {} (after retry)", resp2.status().as_u16()));
+        }
+        resp2
+    } else {
+        if !status.is_success() {
+            return Err(format!("OpenRouter HTTP {}", status.as_u16()));
+        }
+        resp
+    };
 
     let data: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     let content = data["choices"][0]["message"]["content"]

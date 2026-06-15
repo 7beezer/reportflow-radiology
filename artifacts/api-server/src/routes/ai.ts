@@ -87,6 +87,7 @@ Rules:
   }
 
   const FALLBACK_MODELS = ["google/gemma-4-31b-it:free", "meta-llama/llama-3.2-3b-instruct:free"];
+  const sleep = (ms: number) => new Promise<void>(r => setTimeout(r, ms));
 
   async function callOpenRouter(modelName: string): Promise<Response> {
     return fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -106,23 +107,53 @@ Rules:
     });
   }
 
-  try {
-    let response = await callOpenRouter(model);
+  /**
+   * Call a model with automatic retry on 429/529.
+   * Reads Retry-After from the response body metadata or HTTP header,
+   * waits that duration (capped at 20 s), then tries once more.
+   */
+  async function callWithRetry(modelName: string): Promise<Response> {
+    let response = await callOpenRouter(modelName);
+    if (response.status !== 429 && response.status !== 529) return response;
 
-    if (response.status === 429 || response.status === 529) {
-      req.log.warn({ status: response.status, model }, "Primary model rate-limited, trying fallbacks");
+    // Parse the prescribed wait duration
+    let waitMs = 12_000; // safe default if headers/body don't tell us
+    try {
+      const body = await response.clone().json() as {
+        error?: { metadata?: { retry_after_seconds?: number } }
+      };
+      const secs = body?.error?.metadata?.retry_after_seconds;
+      if (typeof secs === "number" && secs > 0) {
+        waitMs = Math.min(Math.ceil(secs) * 1000 + 500, 20_000);
+      }
+    } catch { /* ignore parse errors, use default */ }
+    const headerSecs = parseInt(response.headers.get("Retry-After") ?? "0", 10);
+    if (headerSecs > 0) waitMs = Math.min(headerSecs * 1000 + 500, 20_000);
+
+    req.log.info({ model: modelName, waitSecs: Math.round(waitMs / 1000) },
+      "Rate-limited — waiting before retry");
+    await sleep(waitMs);
+    return callOpenRouter(modelName); // one retry
+  }
+
+  try {
+    // Primary model — gets an automatic retry if rate-limited
+    let response = await callWithRetry(model);
+
+    // Still failing → walk through fallbacks, each also gets one auto-retry
+    if (!response.ok) {
+      req.log.warn({ status: response.status, model }, "Primary model failed, trying fallbacks");
       for (const fallbackModel of FALLBACK_MODELS) {
         if (fallbackModel === model) continue;
-        response = await callOpenRouter(fallbackModel);
+        response = await callWithRetry(fallbackModel);
         if (response.ok) break;
       }
     }
 
     if (!response.ok) {
       const errorText = await response.text();
-      req.log.error({ status: response.status, error: errorText }, "OpenRouter API error");
-      const fallback = generateFallbackStructure(rawDictation, report.modality, report.studyType);
-      res.json(fallback);
+      req.log.error({ status: response.status, error: errorText }, "All models failed");
+      res.status(502).json({ error: "AI service is temporarily unavailable. Please try again in a moment." });
       return;
     }
 
