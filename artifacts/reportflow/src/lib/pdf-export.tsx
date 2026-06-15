@@ -9,7 +9,7 @@ import {
   Document, Image, Page, StyleSheet, Text, View, pdf,
 } from "@react-pdf/renderer";
 import type { Report, Settings } from "./backend";
-import { isTauri } from "./backend";
+import { isTauri, savePdfBytes } from "./backend";
 
 // ── Header style themes ────────────────────────────────────────────────────────
 
@@ -638,16 +638,8 @@ export async function downloadReportPDF(
   ]);
 
   if (isTauri()) {
-    const { save } = await import("@tauri-apps/plugin-dialog");
-    const { writeFile } = await import("@tauri-apps/plugin-fs");
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    const filePath = await save({
-      defaultPath: filename,
-      filters: [{ name: "PDF", extensions: ["pdf"] }],
-    });
-    if (filePath) {
-      await writeFile(filePath, bytes);
-    }
+    const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+    await savePdfBytes(filename, bytes);
     return;
   }
 

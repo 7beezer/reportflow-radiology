@@ -267,11 +267,17 @@ export async function downloadWhisperModel(): Promise<string> {
   return invoke<string>("download_whisper_model");
 }
 
-export async function transcribeAudio(
-  pcm: number[],
-  language?: string,
-  prompt?: string,
-): Promise<string> {
-  if (!isTauri()) throw new Error("Local transcription requires the desktop app.");
-  return invoke<string>("transcribe_audio", { pcm, language, prompt });
+export async function startDictation(): Promise<void> {
+  if (!isTauri()) throw new Error("Local dictation requires the desktop app.");
+  return invoke<void>("start_dictation");
+}
+
+export async function stopDictation(): Promise<void> {
+  if (!isTauri()) throw new Error("Local dictation requires the desktop app.");
+  return invoke<void>("stop_dictation");
+}
+
+export async function savePdfBytes(filename: string, bytes: number[]): Promise<boolean> {
+  if (!isTauri()) throw new Error("PDF save requires the desktop app.");
+  return invoke<boolean>("save_pdf_bytes", { filename, bytes });
 }

@@ -1,12 +1,17 @@
 mod commands;
 mod db;
+mod dictation;
 mod models;
+mod whisper;
 
 use std::sync::Mutex;
 use rusqlite::Connection;
 
+use dictation::DictationHandle;
+
 pub struct AppState {
     pub db: Mutex<Connection>,
+    pub dictation: Mutex<Option<DictationHandle>>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -20,6 +25,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState {
             db: Mutex::new(conn),
+            dictation: Mutex::new(None),
         })
         .invoke_handler(tauri::generate_handler![
             // Reports
@@ -41,17 +47,19 @@ pub fn run() {
             commands::settings::update_settings,
             // AI
             commands::ai::structure_report,
-            // Whisper
+            // Voice / dictation
+            commands::whisper_cmd::start_dictation,
+            commands::whisper_cmd::stop_dictation,
             commands::whisper_cmd::transcribe_audio,
             commands::whisper_cmd::download_whisper_model,
             commands::whisper_cmd::whisper_model_ready,
+            commands::whisper_cmd::save_pdf_bytes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ReportFlow");
 }
 
 fn dirs_data_dir() -> String {
-    // Use XDG_DATA_HOME or ~/.local/share on Linux, ~/Library/Application Support on macOS
     #[cfg(target_os = "macos")]
     {
         let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
