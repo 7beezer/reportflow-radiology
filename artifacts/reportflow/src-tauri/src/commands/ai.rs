@@ -104,22 +104,23 @@ Rules:
 
     let structured = match result {
         Ok(s) => s,
-        Err(_) => {
+        Err(primary_err) => {
             // Try fallback models
             let mut fallback_result = None;
+            let mut last_err = primary_err;
             for &fb_model in FALLBACK_MODELS {
                 if fb_model == model {
                     continue;
                 }
-                if let Ok(s) =
-                    try_openrouter(&client, &api_key, fb_model, &system_prompt, &user_prompt).await
-                {
-                    fallback_result = Some(s);
-                    break;
+                match try_openrouter(&client, &api_key, fb_model, &system_prompt, &user_prompt).await {
+                    Ok(s) => { fallback_result = Some(s); break; }
+                    Err(e) => { last_err = e; }
                 }
             }
-            fallback_result
-                .unwrap_or_else(|| fallback_structure(&input.raw_dictation, &modality, &study_type))
+            match fallback_result {
+                Some(s) => s,
+                None => return Err(format!("AI structuring failed — {}. Please try again.", last_err)),
+            }
         }
     };
 
@@ -141,7 +142,7 @@ async fn try_openrouter(
             { "role": "user", "content": user_prompt }
         ],
         "max_tokens": 4000,
-        "temperature": 0.2
+        "temperature": 0.15
     });
 
     let resp = client
@@ -155,43 +156,92 @@ async fn try_openrouter(
         .await
         .map_err(|e| e.to_string())?;
 
-    if !resp.status().is_success() {
-        return Err(format!("OpenRouter error: {}", resp.status()));
+    let status = resp.status();
+    if !status.is_success() {
+        // Surface rate-limit errors explicitly so the caller can relay them
+        return Err(format!("OpenRouter HTTP {}", status.as_u16()));
     }
 
     let data: serde_json::Value = resp.json().await.map_err(|e| e.to_string())?;
     let content = data["choices"][0]["message"]["content"]
         .as_str()
-        .ok_or("No content in response")?;
+        .ok_or_else(|| "AI returned an empty response".to_string())?;
 
-    // Strip markdown code fences
-    let json_text = content
+    // Strip markdown code fences (```json ... ```)
+    let stripped = content
         .trim()
         .trim_start_matches("```json")
         .trim_start_matches("```")
         .trim_end_matches("```")
         .trim();
 
-    let parsed: serde_json::Value = serde_json::from_str(json_text).map_err(|e| e.to_string())?;
+    // If the model wrapped JSON in prose, extract the first {...} block
+    let json_text: &str = if stripped.starts_with('{') {
+        stripped
+    } else {
+        let start = stripped.find('{').ok_or_else(|| {
+            format!("AI response is not JSON: {}…", &stripped[..stripped.len().min(120)])
+        })?;
+        let end = stripped.rfind('}').ok_or_else(|| {
+            "AI response JSON is incomplete".to_string()
+        })?;
+        &stripped[start..=end]
+    };
+
+    let parsed: serde_json::Value = serde_json::from_str(json_text)
+        .map_err(|e| format!("AI response JSON parse error: {}", e))?;
+
+    let clinical_history = parsed["clinicalHistory"].as_str().unwrap_or("").to_string();
+    let findings = parsed["findings"].as_str().unwrap_or("").to_string();
+    let impression = parsed["impression"].as_str().unwrap_or("").to_string();
+
+    // Reject responses where all content fields are empty
+    if clinical_history.is_empty() && findings.is_empty() && impression.is_empty() {
+        return Err("AI returned an incomplete response (all fields empty)".to_string());
+    }
+
+    // Rebuild structuredContent if it's missing or contains no HTML headings
+    let mut structured_content = parsed["structuredContent"].as_str().unwrap_or("").to_string();
+    if !structured_content.contains("<h") {
+        structured_content = build_html(&clinical_history, &findings, &impression);
+    }
 
     Ok(StructuredReport {
-        clinical_history: parsed["clinicalHistory"]
-            .as_str()
-            .unwrap_or("Not provided.")
-            .to_string(),
-        findings: parsed["findings"]
-            .as_str()
-            .unwrap_or("Not provided.")
-            .to_string(),
-        impression: parsed["impression"]
-            .as_str()
-            .unwrap_or("Not provided.")
-            .to_string(),
-        structured_content: parsed["structuredContent"]
-            .as_str()
-            .unwrap_or("")
-            .to_string(),
+        clinical_history,
+        findings,
+        impression,
+        structured_content,
     })
+}
+
+fn build_html(clinical_history: &str, findings: &str, impression: &str) -> String {
+    let mut parts = Vec::new();
+    if !clinical_history.is_empty() {
+        parts.push(format!("<h2>Clinical History</h2><p>{}</p>", clinical_history));
+    }
+    if !findings.is_empty() {
+        // Split multi-paragraph findings
+        let paras: Vec<String> = findings
+            .split("\n\n")
+            .map(|p| p.trim())
+            .filter(|p| !p.is_empty())
+            .map(|p| format!("<p>{}</p>", p.replace('\n', "<br>")))
+            .collect();
+        parts.push(format!("<h2>Findings</h2>{}", paras.join("")));
+    }
+    if !impression.is_empty() {
+        let lines: Vec<&str> = impression.split('\n').map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
+        let html = if lines.len() > 1 {
+            let items: String = lines.iter()
+                .map(|l| format!("<li>{}</li>", l.trim_start_matches(|c: char| c.is_ascii_digit() || c == '.' || c == ' ')))
+                .collect();
+            format!("<ul>{}</ul>", items)
+        } else {
+            format!("<p>{}</p>", impression)
+        };
+        parts.push(format!("<h2>Impression</h2>{}", html));
+    }
+    parts.join("")
 }
 
 fn fallback_structure(raw: &str, modality: &str, study_type: &str) -> StructuredReport {

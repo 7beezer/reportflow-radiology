@@ -398,7 +398,13 @@ export default function Workspace() {
       queryClient.invalidateQueries({ queryKey: ["report", reportId] });
       toast.success("Report structured — review and edit as needed.");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Failed to structure report. Please try again.";
+      // Tauri errors surface as plain strings; web errors as Error objects
+      const msg =
+        err instanceof Error
+          ? err.message
+          : typeof err === "string"
+            ? err
+            : "Failed to structure report. Please try again.";
       toast.error(msg);
     }
     finally { setIsStructuring(false); }
