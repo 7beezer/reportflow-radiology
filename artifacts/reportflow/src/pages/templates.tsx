@@ -12,7 +12,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
-import { Plus, Lock, Trash2, Loader2, LayoutTemplate, Pencil, ArrowLeft, ChevronUp, ChevronDown, X } from "lucide-react";
+import { Plus, Lock, Trash2, Loader2, LayoutTemplate, Pencil, ArrowLeft, ChevronUp, ChevronDown, X, Copy } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -26,22 +26,24 @@ interface HeadingStyle {
   fontFamily: string;
 }
 
-interface SubSection {
-  id: string;
-  label: string;
+interface BodyStyle {
+  fontFamily: string;
+  color: string;
 }
 
 interface Section {
   id: string;
   label: string;
   required: boolean;
-  subsections: SubSection[];
 }
 
 export interface TemplateBlocksV2 {
   version: 2;
   sectionStyle: HeadingStyle;
   subsectionStyle: HeadingStyle;
+  bodyStyle: BodyStyle;
+  sectionDivider: boolean;
+  impressionBox: boolean;
   sections: Section[];
 }
 
@@ -53,6 +55,7 @@ const DEFAULT_SECTION_STYLE: HeadingStyle = {
 const DEFAULT_SUBSECTION_STYLE: HeadingStyle = {
   bold: false, underline: false, italic: false, allCaps: false, color: "#374151", fontFamily: "",
 };
+const DEFAULT_BODY_STYLE: BodyStyle = { fontFamily: "", color: "" };
 
 const FONTS: { label: string; value: string }[] = [
   { label: "Default", value: "" },
@@ -64,10 +67,10 @@ const FONTS: { label: string; value: string }[] = [
 ];
 
 const DEFAULT_SECTIONS: Section[] = [
-  { id: "s1", label: "Clinical History", required: true, subsections: [] },
-  { id: "s2", label: "Technique", required: false, subsections: [] },
-  { id: "s3", label: "Findings", required: true, subsections: [] },
-  { id: "s4", label: "Impression", required: true, subsections: [] },
+  { id: "s1", label: "Clinical History", required: true },
+  { id: "s2", label: "Technique", required: false },
+  { id: "s3", label: "Findings", required: true },
+  { id: "s4", label: "Impression", required: true },
 ];
 
 const COLORS = [
@@ -78,6 +81,14 @@ const COLORS = [
   { name: "Dark Green", value: "#166534" },
   { name: "Dark Red", value: "#991b1b" },
   { name: "Purple", value: "#6b21a8" },
+];
+
+const BODY_COLORS = [
+  { name: "Near Black", value: "#1e293b" },
+  { name: "Dark Gray", value: "#374151" },
+  { name: "Mid Gray", value: "#6b7280" },
+  { name: "Navy", value: "#1e3a5f" },
+  { name: "Dark Green", value: "#14532d" },
 ];
 
 const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "PET-CT", "Fluoroscopy", "Mammography", "Nuclear Medicine", "General"] as const;
@@ -105,7 +116,22 @@ function uid() {
 function parseBlocksV2(blocks: string): TemplateBlocksV2 | null {
   try {
     const parsed = JSON.parse(blocks);
-    if (parsed?.version === 2) return parsed as TemplateBlocksV2;
+    if (parsed?.version === 2) {
+      const sections: Section[] = (parsed.sections || []).map((s: Record<string, unknown>) => ({
+        id: (s.id as string) || uid(),
+        label: (s.label as string) || "",
+        required: Boolean(s.required),
+      }));
+      return {
+        version: 2,
+        sectionStyle: parsed.sectionStyle || { ...DEFAULT_SECTION_STYLE },
+        subsectionStyle: parsed.subsectionStyle || { ...DEFAULT_SUBSECTION_STYLE },
+        bodyStyle: parsed.bodyStyle || { ...DEFAULT_BODY_STYLE },
+        sectionDivider: parsed.sectionDivider !== false,
+        impressionBox: parsed.impressionBox !== false,
+        sections,
+      };
+    }
     return null;
   } catch { return null; }
 }
@@ -114,7 +140,7 @@ function sectionsFromOldBlocks(blocks: string): Section[] {
   try {
     const parsed = JSON.parse(blocks) as Array<{ label?: string; required?: boolean }>;
     const secs = parsed.filter(b => b.label).map(b => ({
-      id: uid(), label: b.label!, required: !!b.required, subsections: [],
+      id: uid(), label: b.label!, required: !!b.required,
     }));
     return secs.length > 0 ? secs : DEFAULT_SECTIONS.map(s => ({ ...s, id: uid() }));
   } catch {
@@ -157,7 +183,6 @@ function StylePicker({ label, style, onChange }: {
     <div className="space-y-2">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <div className="flex items-center gap-3 flex-wrap">
-        {/* Format toggles */}
         <div className="flex items-center border rounded overflow-hidden text-xs">
           {([
             { key: "bold" as const, text: "B", cls: "font-bold" },
@@ -176,7 +201,6 @@ function StylePicker({ label, style, onChange }: {
             ALL
           </button>
         </div>
-        {/* Color dots */}
         <div className="flex items-center gap-1">
           {COLORS.map(c => (
             <button key={c.value} type="button" title={c.name}
@@ -186,7 +210,6 @@ function StylePicker({ label, style, onChange }: {
               style={{ backgroundColor: c.value }} />
           ))}
         </div>
-        {/* Font family */}
         <select
           value={style.fontFamily ?? ""}
           onChange={e => onChange({ ...style, fontFamily: e.target.value })}
@@ -198,7 +221,6 @@ function StylePicker({ label, style, onChange }: {
             </option>
           ))}
         </select>
-        {/* Live preview */}
         <span className="text-sm px-2 py-0.5 border rounded bg-background" style={toStyle(style)}>
           Preview Text
         </span>
@@ -207,32 +229,60 @@ function StylePicker({ label, style, onChange }: {
   );
 }
 
+// ── BodyStylePicker ────────────────────────────────────────────────────────────
+
+function BodyStylePicker({ style, onChange }: {
+  style: BodyStyle;
+  onChange: (s: BodyStyle) => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-medium text-muted-foreground">Body Text</p>
+      <div className="flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-1">
+          <button type="button" title="Default color"
+            onClick={() => onChange({ ...style, color: "" })}
+            className={cn("w-5 h-5 rounded-full border-2 transition-all",
+              style.color === "" ? "border-foreground scale-125 bg-white" : "border-gray-200 hover:scale-110 bg-white")} />
+          {BODY_COLORS.map(c => (
+            <button key={c.value} type="button" title={c.name}
+              onClick={() => onChange({ ...style, color: c.value })}
+              className={cn("w-5 h-5 rounded-full transition-all border-2",
+                style.color === c.value ? "border-foreground scale-125" : "border-transparent hover:scale-110")}
+              style={{ backgroundColor: c.value }} />
+          ))}
+        </div>
+        <select
+          value={style.fontFamily ?? ""}
+          onChange={e => onChange({ ...style, fontFamily: e.target.value })}
+          className="text-xs border rounded px-2 py-0.5 h-7 bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+        >
+          {FONTS.map(f => (
+            <option key={f.value} value={f.value} style={{ fontFamily: f.value || undefined }}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+        <span className="text-sm px-2 py-0.5 border rounded bg-background"
+          style={{ fontFamily: style.fontFamily || undefined, color: style.color || undefined }}>
+          Sample text
+        </span>
+      </div>
+    </div>
+  );
+}
+
 // ── SectionRow ─────────────────────────────────────────────────────────────────
 
-function SectionRow({ section, index, total, sectionStyle, subsectionStyle, onChange, onMove, onDelete }: {
+function SectionRow({ section, index, total, sectionStyle, onChange, onMove, onDelete }: {
   section: Section;
   index: number;
   total: number;
   sectionStyle: HeadingStyle;
-  subsectionStyle: HeadingStyle;
   onChange: (s: Section) => void;
   onMove: (dir: "up" | "down") => void;
   onDelete: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [newSub, setNewSub] = useState("");
-
-  function addSub() {
-    const label = newSub.trim();
-    if (!label) return;
-    onChange({ ...section, subsections: [...section.subsections, { id: uid(), label }] });
-    setNewSub("");
-  }
-
-  function removeSub(id: string) {
-    onChange({ ...section, subsections: section.subsections.filter(s => s.id !== id) });
-  }
-
   return (
     <div className="border rounded-lg bg-card overflow-hidden">
       <div className="flex items-center gap-2 px-3 py-2.5">
@@ -266,15 +316,6 @@ function SectionRow({ section, index, total, sectionStyle, subsectionStyle, onCh
           {section.required ? "Required" : "Optional"}
         </button>
 
-        <button type="button"
-          onClick={() => setExpanded(v => !v)}
-          className={cn(
-            "text-[10px] px-2 py-0.5 rounded border transition-colors shrink-0",
-            expanded ? "bg-muted text-foreground" : "text-muted-foreground hover:text-foreground",
-          )}>
-          Sub-headings {section.subsections.length > 0 && `(${section.subsections.length})`}
-        </button>
-
         {total > 1 && (
           <button type="button" onClick={onDelete}
             className="h-6 w-6 flex items-center justify-center rounded text-muted-foreground hover:text-destructive transition-colors shrink-0">
@@ -282,41 +323,6 @@ function SectionRow({ section, index, total, sectionStyle, subsectionStyle, onCh
           </button>
         )}
       </div>
-
-      {expanded && (
-        <div className="border-t px-3 py-3 space-y-2 bg-muted/20">
-          {section.subsections.length > 0 && (
-            <div className="flex flex-wrap gap-1.5">
-              {section.subsections.map(sub => (
-                <span key={sub.id}
-                  className="inline-flex items-center gap-1 text-xs border rounded px-2 py-0.5 bg-background"
-                  style={toStyle(subsectionStyle)}>
-                  {sub.label}
-                  <button type="button" onClick={() => removeSub(sub.id)}
-                    className="text-muted-foreground hover:text-destructive ml-0.5 leading-none">
-                    <X className="h-2.5 w-2.5" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
-          <div className="flex gap-2">
-            <Input
-              value={newSub}
-              onChange={e => setNewSub(e.target.value)}
-              onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addSub(); } }}
-              placeholder="e.g. Liver, Gallbladder, Pancreas…"
-              className="h-7 text-xs flex-1"
-            />
-            <Button type="button" variant="outline" size="sm" className="h-7 text-xs px-3" onClick={addSub}>
-              Add
-            </Button>
-          </div>
-          {section.subsections.length === 0 && (
-            <p className="text-xs text-muted-foreground">Type an organ or system name and press Add or Enter.</p>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -326,14 +332,16 @@ function SectionRow({ section, index, total, sectionStyle, subsectionStyle, onCh
 const PREVIEW_CONTENT: Record<string, string> = {
   "Clinical History": "Patient presents with relevant clinical indication for imaging.",
   "Technique": "Images acquired per standard departmental protocol.",
-  "Findings": "Systematic review of findings is documented below.",
+  "Findings": "Systematic review of findings documented here.",
   "Impression": "1. No acute findings identified.\n2. Recommend clinical correlation.",
 };
 
-function ReportPreview({ sections, sectionStyle, subsectionStyle }: {
+function ReportPreview({ sections, sectionStyle, sectionDivider, impressionBox, bodyStyle }: {
   sections: Section[];
   sectionStyle: HeadingStyle;
-  subsectionStyle: HeadingStyle;
+  sectionDivider: boolean;
+  impressionBox: boolean;
+  bodyStyle: BodyStyle;
 }) {
   if (sections.length === 0) {
     return (
@@ -344,33 +352,46 @@ function ReportPreview({ sections, sectionStyle, subsectionStyle }: {
   }
 
   return (
-    <div className="bg-white border rounded-lg shadow-sm px-10 py-8 space-y-5 font-serif text-sm leading-relaxed">
-      {sections.map(sec => (
-        <div key={sec.id}>
-          <div style={toStyle(sectionStyle)} className="text-base pb-1 border-b border-gray-300 mb-2">
-            {sec.label || "Section Name"}
-          </div>
-          {sec.subsections.length > 0 ? (
-            <div className="space-y-2 pl-1">
-              {sec.subsections.map(sub => (
-                <div key={sub.id}>
-                  <div style={toStyle(subsectionStyle)} className="text-sm mb-0.5">
-                    {sub.label}
-                  </div>
-                  <p className="text-xs text-gray-500">
-                    Findings for {sub.label.toLowerCase()} are documented here.
-                  </p>
-                </div>
-              ))}
+    <div className="bg-white border rounded-lg shadow-sm px-10 py-8 space-y-5 text-sm leading-relaxed"
+      style={{
+        fontFamily: bodyStyle.fontFamily || undefined,
+        color: bodyStyle.color || undefined,
+      }}>
+      {sections.map(sec => {
+        const isImpression = /impression/i.test(sec.label);
+        const showBox = isImpression && impressionBox;
+        return (
+          <div key={sec.id} className={cn(showBox && "bg-blue-50 border-l-4 border-blue-500 px-3 py-2 rounded-r-lg -mx-2")}>
+            <div
+              style={toStyle(sectionStyle)}
+              className={cn("text-base mb-2", sectionDivider && !showBox ? "pb-1 border-b border-gray-300" : "pb-0")}
+            >
+              {sec.label || "Section Name"}
             </div>
-          ) : (
-            <p className="text-xs text-gray-500 whitespace-pre-line">
+            <p className={cn("text-xs whitespace-pre-line", showBox ? "text-blue-900" : "text-gray-500")}>
               {PREVIEW_CONTENT[sec.label] ?? `Content for ${(sec.label || "this section").toLowerCase()} will appear here.`}
             </p>
-          )}
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
+  );
+}
+
+// ── Toggle ─────────────────────────────────────────────────────────────────────
+
+function Toggle({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <button type="button" onClick={() => onChange(!checked)}
+      className={cn(
+        "relative inline-flex h-5 w-9 items-center rounded-full transition-colors shrink-0",
+        checked ? "bg-primary" : "bg-muted-foreground/30",
+      )}>
+      <span className={cn(
+        "inline-block h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform",
+        checked ? "translate-x-4" : "translate-x-0.5",
+      )} />
+    </button>
   );
 }
 
@@ -382,6 +403,9 @@ interface EditorState {
   description: string;
   sectionStyle: HeadingStyle;
   subsectionStyle: HeadingStyle;
+  bodyStyle: BodyStyle;
+  sectionDivider: boolean;
+  impressionBox: boolean;
   sections: Section[];
 }
 
@@ -395,6 +419,9 @@ function initEditorState(template: Template | null): EditorState {
       name: "", modality: "CT", description: "",
       sectionStyle: { ...DEFAULT_SECTION_STYLE },
       subsectionStyle: { ...DEFAULT_SUBSECTION_STYLE },
+      bodyStyle: { ...DEFAULT_BODY_STYLE },
+      sectionDivider: true,
+      impressionBox: true,
       sections: DEFAULT_SECTIONS.map(s => ({ ...s, id: uid() })),
     };
   }
@@ -406,7 +433,10 @@ function initEditorState(template: Template | null): EditorState {
       name: template.name, modality,
       description: template.description ?? "",
       sectionStyle: withFontFallback(v2.sectionStyle),
-      subsectionStyle: withFontFallback(v2.subsectionStyle),
+      subsectionStyle: withFontFallback(v2.subsectionStyle ?? DEFAULT_SUBSECTION_STYLE),
+      bodyStyle: v2.bodyStyle ?? { ...DEFAULT_BODY_STYLE },
+      sectionDivider: v2.sectionDivider,
+      impressionBox: v2.impressionBox,
       sections: v2.sections,
     };
   }
@@ -415,6 +445,9 @@ function initEditorState(template: Template | null): EditorState {
     description: template.description ?? "",
     sectionStyle: { ...DEFAULT_SECTION_STYLE },
     subsectionStyle: { ...DEFAULT_SUBSECTION_STYLE },
+    bodyStyle: { ...DEFAULT_BODY_STYLE },
+    sectionDivider: true,
+    impressionBox: true,
     sections: sectionsFromOldBlocks(template.blocks),
   };
 }
@@ -445,7 +478,7 @@ function TemplateEditor({ template, onSave, onCancel, isBusy }: {
   }
 
   function addSection() {
-    set({ sections: [...state.sections, { id: uid(), label: "", required: false, subsections: [] }] });
+    set({ sections: [...state.sections, { id: uid(), label: "", required: false }] });
   }
 
   function deleteSection(idx: number) {
@@ -503,19 +536,39 @@ function TemplateEditor({ template, onSave, onCancel, isBusy }: {
             </div>
           </div>
 
-          {/* Heading styles */}
+          {/* Styles & Options */}
           <div className="border rounded-lg p-4 space-y-4 bg-muted/20">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Heading Styles</p>
+            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest">Styles & Options</p>
+
             <StylePicker
               label="Section headings (e.g. FINDINGS, IMPRESSION)"
               style={state.sectionStyle}
               onChange={ss => set({ sectionStyle: ss })}
             />
+
+            {/* Dividers & Boxes */}
+            <div className="border-t pt-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium">Section divider line</p>
+                  <p className="text-xs text-muted-foreground">Underline beneath each section heading</p>
+                </div>
+                <Toggle checked={state.sectionDivider} onChange={v => set({ sectionDivider: v })} />
+              </div>
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-sm font-medium">Impression highlight box</p>
+                  <p className="text-xs text-muted-foreground">Show Impression in a blue callout box</p>
+                </div>
+                <Toggle checked={state.impressionBox} onChange={v => set({ impressionBox: v })} />
+              </div>
+            </div>
+
+            {/* Body text style */}
             <div className="border-t pt-4">
-              <StylePicker
-                label="Sub-headings (e.g. Liver, Mediastinum)"
-                style={state.subsectionStyle}
-                onChange={ss => set({ subsectionStyle: ss })}
+              <BodyStylePicker
+                style={state.bodyStyle}
+                onChange={bs => set({ bodyStyle: bs })}
               />
             </div>
           </div>
@@ -536,16 +589,12 @@ function TemplateEditor({ template, onSave, onCancel, isBusy }: {
                   index={idx}
                   total={state.sections.length}
                   sectionStyle={state.sectionStyle}
-                  subsectionStyle={state.subsectionStyle}
                   onChange={s => updateSection(idx, s)}
                   onMove={dir => moveSection(idx, dir)}
                   onDelete={() => deleteSection(idx)}
                 />
               ))}
             </div>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Click <strong>Sub-headings</strong> on any section to add organ or system labels beneath it (e.g. Liver, Lungs, Pelvis).
-            </p>
           </div>
         </div>
 
@@ -555,7 +604,9 @@ function TemplateEditor({ template, onSave, onCancel, isBusy }: {
           <ReportPreview
             sections={state.sections}
             sectionStyle={state.sectionStyle}
-            subsectionStyle={state.subsectionStyle}
+            sectionDivider={state.sectionDivider}
+            impressionBox={state.impressionBox}
+            bodyStyle={state.bodyStyle}
           />
         </div>
       </div>
@@ -610,8 +661,11 @@ export default function Templates() {
       version: 2,
       sectionStyle: state.sectionStyle,
       subsectionStyle: state.subsectionStyle,
+      bodyStyle: state.bodyStyle,
+      sectionDivider: state.sectionDivider,
+      impressionBox: state.impressionBox,
       sections: state.sections,
-    } satisfies TemplateBlocksV2);
+    });
 
     if (view === "create") {
       createTemplateMutation.mutate({
@@ -660,7 +714,7 @@ export default function Templates() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-3xl font-bold tracking-tight">Template Library</h1>
-          <p className="text-muted-foreground mt-1">Define report sections, heading styles, and organ sub-headings.</p>
+          <p className="text-muted-foreground mt-1">Define report sections, heading styles, and formatting options.</p>
         </div>
         <Button onClick={() => { setEditingTemplate(null); setView("create"); }}>
           <Plus className="h-4 w-4 mr-2" />New Template
@@ -725,13 +779,28 @@ export default function Templates() {
                           <Badge variant="secondary" className="text-[10px]">System</Badge>
                         )}
                       </div>
-                      {!template.isSystem && (
-                        <Button variant="ghost" size="icon"
-                          className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => setDeleteId(template.id)}>
-                          <Trash2 className="h-3 w-3" />
-                        </Button>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {template.isSystem ? (
+                          <Button variant="ghost" size="icon"
+                            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground hover:text-foreground"
+                            title="Duplicate to My Templates"
+                            disabled={createTemplateMutation.isPending}
+                            onClick={() => createTemplateMutation.mutate({
+                              name: `Copy of ${template.name}`,
+                              modality: template.modality,
+                              description: template.description || undefined,
+                              blocks: template.blocks,
+                            })}>
+                            <Copy className="h-3 w-3" />
+                          </Button>
+                        ) : (
+                          <Button variant="ghost" size="icon"
+                            className="h-6 w-6 opacity-0 group-hover:opacity-100 transition-opacity hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => setDeleteId(template.id)}>
+                            <Trash2 className="h-3 w-3" />
+                          </Button>
+                        )}
+                      </div>
                     </CardFooter>
                   </Card>
                 ))}

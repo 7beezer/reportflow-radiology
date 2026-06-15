@@ -170,6 +170,7 @@ export default function Workspace() {
   const [isStructuring, setIsStructuring] = useState(false);
   const [whisperReady, setWhisperReady] = useState(false);
   const [whisperDownloading, setWhisperDownloading] = useState(false);
+  const [whisperDownloadPercent, setWhisperDownloadPercent] = useState<number | null>(null);
   const [isProcessingChunk, setIsProcessingChunk] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [activeTemplateId, setActiveTemplateId] = useState<number | null>(null);
@@ -284,12 +285,25 @@ export default function Workspace() {
 
   const handleDownloadModel = async () => {
     setWhisperDownloading(true);
+    setWhisperDownloadPercent(0);
+    let unlistenFn: (() => void) | undefined;
     try {
+      if (isTauri()) {
+        const { listen } = await import("@tauri-apps/api/event");
+        unlistenFn = await listen<{ downloaded: number; total: number; percent: number }>(
+          "whisper-download-progress",
+          (evt) => { setWhisperDownloadPercent(Math.round(evt.payload.percent)); }
+        );
+      }
       await downloadWhisperModel();
       setWhisperReady(true);
       toast.success("Voice engine ready — dictation enabled");
     } catch { toast.error("Failed to set up voice engine"); }
-    finally { setWhisperDownloading(false); }
+    finally {
+      unlistenFn?.();
+      setWhisperDownloading(false);
+      setWhisperDownloadPercent(null);
+    }
   };
 
   const toggleMic = async () => {
@@ -455,7 +469,10 @@ export default function Workspace() {
               <span className="text-sm font-medium">Raw Dictation</span>
               {whisperDownloading && (
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
-                  <Loader2 className="h-3 w-3 animate-spin" />Setting up voice engine…
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                  {whisperDownloadPercent != null && whisperDownloadPercent > 0
+                    ? `Downloading model… ${whisperDownloadPercent}%`
+                    : "Setting up voice engine…"}
                 </span>
               )}
             </div>

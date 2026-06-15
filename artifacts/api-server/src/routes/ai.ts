@@ -32,15 +32,10 @@ router.post("/reports/:id/structure", async (req, res): Promise<void> => {
       try {
         const blocks = JSON.parse(tmpl.blocks);
         if (blocks?.version === 2 && Array.isArray(blocks.sections)) {
-          // v2 format: extract section names and sub-headings
-          const sections = blocks.sections as Array<{ label: string; subsections?: Array<{ label: string }> }>;
-          const sectionDesc = sections
-            .map(s => {
-              const subs = s.subsections?.map(sub => sub.label).join(", ");
-              return subs ? `${s.label} (sub-headings: ${subs})` : s.label;
-            })
-            .join("; ");
-          templateContext = `\n\nTemplate: "${tmpl.name}" (${tmpl.modality})\nRequired sections in order: ${sectionDesc}\nYou MUST produce exactly these sections and sub-headings. Do not add or remove sections.`;
+          // v2 format: extract section names
+          const sections = blocks.sections as Array<{ label: string }>;
+          const sectionDesc = sections.map(s => s.label).join("; ");
+          templateContext = `\n\nTemplate: "${tmpl.name}" (${tmpl.modality})\nRequired sections in order: ${sectionDesc}\nYou MUST produce exactly these sections. Do not add or remove sections.`;
           // If the template has a Technique section, provide a modality-specific auto-fill hint
           if (sections.some(s => /technique/i.test(s.label))) {
             techniqueHint = `\n- The template requires a Technique section. If the dictation does not describe the acquisition technique, auto-generate a concise standard technique sentence appropriate for ${report.modality} ${report.studyType}. Example: "${modalityTechniqueExample(report.modality, report.studyType)}"`;

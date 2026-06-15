@@ -80,51 +80,44 @@ fn migrate(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
-// V2 blocks JSON builder helpers
-fn v2_blocks(sections: &[(&str, bool, &[&str])]) -> String {
+// V2 blocks JSON builder — no subsections, includes bodyStyle/sectionDivider/impressionBox
+fn v2_blocks(sections: &[(&str, bool)]) -> String {
     let section_style = r#"{"bold":true,"underline":false,"italic":false,"allCaps":false,"color":"#111827","fontFamily":""}"#;
     let sub_style = r#"{"bold":false,"underline":false,"italic":false,"allCaps":false,"color":"#374151","fontFamily":""}"#;
+    let body_style = r#"{"fontFamily":"","color":""}"#;
 
     let sections_json: Vec<String> = sections
         .iter()
         .enumerate()
-        .map(|(i, (label, required, subs))| {
-            let subsections_json: Vec<String> = subs
-                .iter()
-                .enumerate()
-                .map(|(j, sub)| {
-                    format!(r#"{{"id":"ss{}_{}","label":"{}"}}"#, i, j, sub)
-                })
-                .collect();
+        .map(|(i, (label, required))| {
             format!(
-                r#"{{"id":"s{}","label":"{}","required":{},"subsections":[{}]}}"#,
-                i,
-                label,
-                required,
-                subsections_json.join(",")
+                r#"{{"id":"s{}","label":"{}","required":{}}}"#,
+                i, label, required
             )
         })
         .collect();
 
     format!(
-        r#"{{"version":2,"sectionStyle":{},"subsectionStyle":{},"sections":[{}]}}"#,
+        r#"{{"version":2,"sectionStyle":{},"subsectionStyle":{},"bodyStyle":{},"sectionDivider":true,"impressionBox":true,"sections":[{}]}}"#,
         section_style,
         sub_style,
+        body_style,
         sections_json.join(",")
     )
 }
 
 fn seed_templates(conn: &Connection) -> Result<()> {
     let templates: Vec<(&str, &str, &str, String)> = vec![
+        // ── CT ────────────────────────────────────────────────────────────────
         (
             "CT Chest",
             "CT",
             "Routine CT chest examination",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Lungs and Airways", "Pleura", "Mediastinum", "Heart and Great Vessels", "Chest Wall and Soft Tissues"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
         (
@@ -132,10 +125,10 @@ fn seed_templates(conn: &Connection) -> Result<()> {
             "CT",
             "CT abdomen and pelvis with/without contrast",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Liver", "Gallbladder and Bile Ducts", "Pancreas", "Spleen", "Adrenal Glands", "Kidneys", "Bowel", "Mesentery and Lymph Nodes", "Pelvis", "Vasculature"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
         (
@@ -143,21 +136,33 @@ fn seed_templates(conn: &Connection) -> Result<()> {
             "CT",
             "Non-contrast CT head",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Brain Parenchyma", "Ventricles", "Extra-axial Spaces", "Posterior Fossa", "Bony Structures"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
+        (
+            "CT General",
+            "CT",
+            "Generic CT report template",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        // ── MRI ───────────────────────────────────────────────────────────────
         (
             "MRI Brain",
             "MRI",
             "MRI brain with and without contrast",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Brain Parenchyma", "White Matter", "Cerebellum and Brainstem", "Ventricles", "Extra-axial Spaces", "Vascular Structures", "Post-Contrast Enhancement"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
         (
@@ -165,10 +170,10 @@ fn seed_templates(conn: &Connection) -> Result<()> {
             "MRI",
             "MRI lumbar / cervical / thoracic spine",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Vertebral Bodies", "Disc Spaces", "Spinal Canal", "Neural Foramina", "Paraspinal Soft Tissues", "Conus and Cauda Equina"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
         (
@@ -176,21 +181,33 @@ fn seed_templates(conn: &Connection) -> Result<()> {
             "MRI",
             "MRI knee without contrast",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Medial Meniscus", "Lateral Meniscus", "Cruciate Ligaments", "Collateral Ligaments", "Articular Cartilage", "Osseous Structures", "Baker's Cyst / Fluid"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
+        (
+            "MRI General",
+            "MRI",
+            "Generic MRI report template",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        // ── Ultrasound ────────────────────────────────────────────────────────
         (
             "US Abdomen",
             "Ultrasound",
             "Ultrasound abdomen",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Liver", "Gallbladder", "Common Bile Duct", "Pancreas", "Spleen", "Kidneys", "Aorta", "Other"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
         (
@@ -198,10 +215,10 @@ fn seed_templates(conn: &Connection) -> Result<()> {
             "Ultrasound",
             "Ultrasound thyroid and neck",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Right Lobe", "Left Lobe", "Isthmus", "Cervical Lymph Nodes"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
         (
@@ -209,21 +226,33 @@ fn seed_templates(conn: &Connection) -> Result<()> {
             "Ultrasound",
             "First trimester obstetric ultrasound",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Gestational Sac", "Embryo / Fetus", "Fetal Heart Rate", "Yolk Sac", "Uterus", "Adnexa"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
+        (
+            "Ultrasound General",
+            "Ultrasound",
+            "Generic ultrasound report template",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        // ── X-Ray ─────────────────────────────────────────────────────────────
         (
             "CXR",
             "X-Ray",
             "Chest X-Ray PA and lateral",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Lungs", "Pleura", "Cardiac Silhouette", "Mediastinum", "Bones", "Soft Tissues", "Tubes and Lines"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
         (
@@ -231,44 +260,116 @@ fn seed_templates(conn: &Connection) -> Result<()> {
             "X-Ray",
             "X-Ray of extremity",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Bones", "Joints", "Soft Tissues", "Alignment"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
+        (
+            "X-Ray General",
+            "X-Ray",
+            "Generic X-Ray report template",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        // ── Mammography ───────────────────────────────────────────────────────
         (
             "Mammogram",
             "Mammography",
             "Digital mammogram screening/diagnostic",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Breast Composition", "Right Breast", "Left Breast", "Lymph Nodes"]),
-                ("BI-RADS Assessment", true, &[]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("BI-RADS Assessment", true),
+                ("Impression", true),
             ]),
         ),
+        // ── Nuclear Medicine ──────────────────────────────────────────────────
         (
             "Nuclear Medicine Bone Scan",
             "Nuclear Medicine",
             "Whole body bone scan",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Radiopharmaceutical", false, &[]),
-                ("Findings", true, &["Axial Skeleton", "Appendicular Skeleton", "Extraosseous Activity"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Radiopharmaceutical", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
+        (
+            "Nuclear Medicine General",
+            "Nuclear Medicine",
+            "Generic nuclear medicine report template",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Radiopharmaceutical", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        // ── PET-CT ────────────────────────────────────────────────────────────
         (
             "PET-CT",
             "PET-CT",
             "FDG PET-CT for oncology",
             v2_blocks(&[
-                ("Clinical History", true, &[]),
-                ("Technique", false, &[]),
-                ("Findings", true, &["Brain", "Neck", "Chest", "Abdomen", "Pelvis", "Extremities", "Lymph Nodes", "Bones"]),
-                ("Impression", true, &[]),
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        // ── PET ───────────────────────────────────────────────────────────────
+        (
+            "PET Brain",
+            "PET",
+            "FDG PET brain perfusion/metabolism",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        (
+            "PET General",
+            "PET",
+            "Generic PET report template",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        // ── Fluoroscopy ───────────────────────────────────────────────────────
+        (
+            "Fluoroscopy Study",
+            "Fluoroscopy",
+            "Fluoroscopic examination",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
+            ]),
+        ),
+        // ── General ───────────────────────────────────────────────────────────
+        (
+            "General Report",
+            "General",
+            "General radiology report",
+            v2_blocks(&[
+                ("Clinical History", true),
+                ("Technique", false),
+                ("Findings", true),
+                ("Impression", true),
             ]),
         ),
     ];

@@ -8,8 +8,45 @@ import { ArrowLeft, FileEdit, Loader2, FileText, Download } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { downloadReportPDF, getHeaderStyle, HEADER_THEMES } from "@/lib/pdf-export";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { toast } from "sonner";
+
+// ── Template style parsing ─────────────────────────────────────────────────────
+
+interface ViewStyleCss {
+  h2: string;
+  h3: string;
+  sectionDivider: boolean;
+  impressionBox: boolean;
+  bodyFontFamily: string;
+  bodyColor: string;
+}
+
+function parseViewStyleCss(blocks: string): ViewStyleCss | null {
+  try {
+    const p = JSON.parse(blocks) as Record<string, unknown>;
+    if (p?.version !== 2) return null;
+    const toCss = (s: Record<string, unknown>) => {
+      const rules: string[] = [];
+      if (s.color) rules.push(`color: ${String(s.color)} !important`);
+      rules.push(`font-weight: ${s.bold ? "bold" : "normal"} !important`);
+      rules.push(`font-style: ${s.italic ? "italic" : "normal"} !important`);
+      rules.push(`text-decoration: ${s.underline ? "underline" : "none"} !important`);
+      rules.push(`text-transform: ${s.allCaps ? "uppercase" : "none"} !important`);
+      if (s.fontFamily) rules.push(`font-family: ${String(s.fontFamily)} !important`);
+      return rules.join("; ");
+    };
+    const bodyStyle = (p.bodyStyle as Record<string, unknown>) || {};
+    return {
+      h2: toCss((p.sectionStyle as Record<string, unknown>) || {}),
+      h3: toCss((p.subsectionStyle as Record<string, unknown>) || {}),
+      sectionDivider: p.sectionDivider !== false,
+      impressionBox: p.impressionBox !== false,
+      bodyFontFamily: (bodyStyle.fontFamily as string) || "",
+      bodyColor: (bodyStyle.color as string) || "",
+    };
+  } catch { return null; }
+}
 
 export default function ReportView() {
   const { id } = useParams<{ id: string }>();
@@ -32,7 +69,6 @@ export default function ReportView() {
     queryFn: getTemplates,
   });
 
-  // Read header image, signature, and header style from localStorage
   const headerImage = localStorage.getItem("reportflow:headerImage") || undefined;
   const signature = localStorage.getItem("reportflow:signature") || undefined;
   const headerStyle = getHeaderStyle();
@@ -42,26 +78,69 @@ export default function ReportView() {
     ? templates?.find(t => t.id === report.templateId) ?? null
     : null;
 
-  // Build scoped CSS from template heading styles for the HTML view
-  function parseViewStyleCss(blocks: string): { h2: string; h3: string } | null {
-    try {
-      const p = JSON.parse(blocks) as Record<string, unknown>;
-      if (p?.version !== 2) return null;
-      const toCss = (s: Record<string, unknown>) => {
-        const rules: string[] = [];
-        if (s.color) rules.push(`color: ${String(s.color)} !important`);
-        rules.push(`font-weight: ${s.bold ? "bold" : "normal"} !important`);
-        rules.push(`font-style: ${s.italic ? "italic" : "normal"} !important`);
-        rules.push(`text-decoration: ${s.underline ? "underline" : "none"} !important`);
-        rules.push(`text-transform: ${s.allCaps ? "uppercase" : "none"} !important`);
-        if (s.fontFamily) rules.push(`font-family: ${String(s.fontFamily)} !important`);
-        return rules.join("; ");
-      };
-      return { h2: toCss((p.sectionStyle as Record<string, unknown>) || {}), h3: toCss((p.subsectionStyle as Record<string, unknown>) || {}) };
-    } catch { return null; }
-  }
-
   const viewStyleCss = activeTemplate ? parseViewStyleCss(activeTemplate.blocks) : null;
+
+  // Determine options (with defaults when no template)
+  const sectionDivider = viewStyleCss ? viewStyleCss.sectionDivider : true;
+  const showImpressionBox = viewStyleCss ? viewStyleCss.impressionBox : true;
+
+  // Wrap the Impression section in a special div for the blue box
+  const processedContent = useMemo(() => {
+    if (!report?.structuredContent) return "";
+    if (!showImpressionBox) return report.structuredContent;
+    return report.structuredContent.replace(
+      /(<h2[^>]*>[^<]*impression[^<]*<\/h2>)([\s\S]*?)(?=<h2|$)/gi,
+      '<div class="rfw-impression-box">$1$2</div>'
+    );
+  }, [report?.structuredContent, showImpressionBox]);
+
+  // Build scoped CSS for this report view
+  const scopedCss = useMemo(() => {
+    const scope = `#rfw-view-${reportId}`;
+    const lines: string[] = [];
+
+    // Section heading (h2) overrides
+    const h2Rules = [viewStyleCss?.h2 || ""].filter(Boolean).join("; ");
+    const dividerRule = !sectionDivider ? "border-bottom-width: 0 !important; padding-bottom: 0 !important;" : "";
+    if (h2Rules || dividerRule) {
+      lines.push(`${scope} h2 { ${[h2Rules, dividerRule].filter(Boolean).join(" ")} }`);
+    }
+
+    // Sub-heading (h3) overrides
+    if (viewStyleCss?.h3) {
+      lines.push(`${scope} h3 { ${viewStyleCss.h3} }`);
+    }
+
+    // Body text overrides
+    if (viewStyleCss?.bodyFontFamily) {
+      lines.push(`${scope} { font-family: ${viewStyleCss.bodyFontFamily} !important; }`);
+    }
+    if (viewStyleCss?.bodyColor) {
+      lines.push(`${scope} { color: ${viewStyleCss.bodyColor} !important; }`);
+    }
+
+    // Impression box styles
+    if (showImpressionBox) {
+      lines.push(`
+        ${scope} .rfw-impression-box {
+          background-color: #eff6ff;
+          border-left: 3px solid #3b82f6;
+          padding: 12px 16px;
+          border-radius: 0 6px 6px 0;
+          margin-top: 1.5rem;
+          margin-bottom: 0.5rem;
+        }
+        ${scope} .rfw-impression-box h2 {
+          color: #1d4ed8 !important;
+          border-bottom-width: 0 !important;
+          padding-bottom: 0 !important;
+          margin-top: 0 !important;
+        }
+      `);
+    }
+
+    return lines.join("\n");
+  }, [viewStyleCss, sectionDivider, showImpressionBox, reportId]);
 
   const handleExportPDF = async () => {
     if (!report || !settings) return;
@@ -152,7 +231,7 @@ export default function ReportView() {
             </div>
           )}
 
-          {/* Header bar — styled by user's global header style preference */}
+          {/* Header bar */}
           {!theme.minimal && (
             <div className={cn("px-8 py-6", theme.htmlClass)}>
               <div className="flex items-start justify-between">
@@ -195,7 +274,7 @@ export default function ReportView() {
 
             <Separator />
 
-            {/* Structured content — render HTML from Tiptap if available */}
+            {/* Structured content */}
             {report.structuredContent ? (
               <div id={`rfw-view-${reportId}`} className={[
                   "text-sm leading-relaxed",
@@ -208,13 +287,8 @@ export default function ReportView() {
                   "[&_strong]:font-semibold [&_em]:italic [&_u]:underline",
                 ].join(" ")}
               >
-                {viewStyleCss && (
-                  <style>{`
-                    #rfw-view-${reportId} h2 { ${viewStyleCss.h2} }
-                    #rfw-view-${reportId} h3 { ${viewStyleCss.h3} }
-                  `}</style>
-                )}
-                <div dangerouslySetInnerHTML={{ __html: report.structuredContent }} />
+                {scopedCss && <style>{scopedCss}</style>}
+                <div dangerouslySetInnerHTML={{ __html: processedContent }} />
               </div>
             ) : (
               <>
@@ -243,7 +317,6 @@ export default function ReportView() {
               <>
                 <Separator />
                 <div className="flex items-end justify-between">
-                  {/* Signature block */}
                   <div className="space-y-1.5">
                     {signature ? (
                       <img

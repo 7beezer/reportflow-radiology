@@ -24,21 +24,18 @@ export type HeaderStyle = "classic-blue" | "slate" | "forest" | "crimson" | "min
 
 export interface HeaderTheme {
   label: string;
-  /** CSS class for the HTML report-view header */
   htmlClass: string;
   titleClass: string;
   subtitleClass: string;
   badgeClass: string;
   badgeTextFinalized: string;
   badgeTextDraft: string;
-  /** PDF colours */
   pdfBg: string;
   pdfText: string;
   pdfSubtitle: string;
   pdfBorderBottom?: string;
   pdfBadgeBg: string;
   pdfBadgeText: string;
-  /** If true, suppress the header bar entirely (show only optional hospital image) */
   minimal?: boolean;
 }
 
@@ -132,12 +129,11 @@ const C = {
   muted: "#64748b",
   text: "#1e293b",
   impressionBg: "#eff6ff",
-  impressionBorder: "#bfdbfe",
+  impressionBorder: "#3b82f6",
   sectionTitle: "#0f5099",
   subheading: "#374151",
 };
 
-// Page gets the horizontal padding so it applies to ALL pages (including page 2+)
 const PAGE_PAD = 36;
 
 const S = StyleSheet.create({
@@ -149,7 +145,6 @@ const S = StyleSheet.create({
     paddingHorizontal: PAGE_PAD,
     paddingBottom: 48,
   },
-  // Full-bleed: escape page padding with negative margins
   headerImage: {
     width: "auto",
     maxHeight: 100,
@@ -203,7 +198,7 @@ const S = StyleSheet.create({
   impressionBox: {
     backgroundColor: C.impressionBg,
     borderLeftWidth: 3,
-    borderLeftColor: C.primary,
+    borderLeftColor: C.impressionBorder,
     paddingHorizontal: 14,
     paddingVertical: 12,
     borderRadius: 4,
@@ -232,7 +227,6 @@ const S = StyleSheet.create({
   footerRight: { alignItems: "flex-end" },
   footerDate: { fontSize: 9, color: C.muted },
   watermark: { fontSize: 9, color: "#16a34a", fontWeight: "bold" },
-  // page number: right: 0 because page already has paddingHorizontal
   pageNumber: { position: "absolute", bottom: 18, right: 0, fontSize: 8, color: C.muted },
 });
 
@@ -246,7 +240,6 @@ interface HtmlNode {
 function parseHtmlToNodes(html: string): HtmlNode[] {
   const nodes: HtmlNode[] = [];
 
-  // Strip inline formatting tags — keep their text content
   const deformatted = html.replace(/<\/?(strong|em|b|i|u|s|mark|code|span)[^>]*>/gi, "");
 
   const clean = deformatted
@@ -276,12 +269,12 @@ function parseHtmlToNodes(html: string): HtmlNode[] {
   return nodes.filter(n => n.content.trim());
 }
 
-interface Section { heading: string; nodes: HtmlNode[] }
+interface PdfSection { heading: string; nodes: HtmlNode[] }
 
-function parseSections(html: string): Section[] {
+function parseSections(html: string): PdfSection[] {
   const nodes = parseHtmlToNodes(html || "");
-  const sections: Section[] = [];
-  let current: Section | null = null;
+  const sections: PdfSection[] = [];
+  let current: PdfSection | null = null;
   for (const node of nodes) {
     if (node.type === "h2") {
       if (current) sections.push(current);
@@ -294,8 +287,14 @@ function parseSections(html: string): Section[] {
   return sections;
 }
 
-function renderSectionBody(nodes: HtmlNode[], subTitleStyle: typeof S.subTitle = S.subTitle) {
-  if (nodes.length === 0) return <Text style={S.sectionText}>Not provided.</Text>;
+function renderSectionBody(
+  nodes: HtmlNode[],
+  subTitleStyle: typeof S.subTitle = S.subTitle,
+  bodyTextStyle: typeof S.sectionText = S.sectionText,
+  bulletStyle: typeof S.bullet = S.bullet,
+  bulletTextStyle: typeof S.bulletText = S.bulletText,
+) {
+  if (nodes.length === 0) return <Text style={bodyTextStyle}>Not provided.</Text>;
 
   const rendered: React.ReactNode[] = [];
   let textBuffer: string[] = [];
@@ -308,7 +307,7 @@ function renderSectionBody(nodes: HtmlNode[], subTitleStyle: typeof S.subTitle =
       .map(p => p.replace(/\n/g, " ").replace(/\s+/g, " ").trim())
       .filter(Boolean);
     paragraphs.forEach((p, idx) => {
-      rendered.push(<Text key={`${key}-${idx}`} style={S.sectionText}>{p}</Text>);
+      rendered.push(<Text key={`${key}-${idx}`} style={bodyTextStyle}>{p}</Text>);
     });
     textBuffer = [];
   };
@@ -321,8 +320,8 @@ function renderSectionBody(nodes: HtmlNode[], subTitleStyle: typeof S.subTitle =
       flushBuffer(`buf-${i}`);
       rendered.push(
         <View key={i} style={S.bulletRow}>
-          <Text style={S.bullet}>•</Text>
-          <Text style={S.bulletText}>{n.content}</Text>
+          <Text style={bulletStyle}>•</Text>
+          <Text style={bulletTextStyle}>{n.content}</Text>
         </View>
       );
     } else {
@@ -344,6 +343,20 @@ function formatDate(dateStr: string): string {
 interface TemplateStyleOverrides {
   h2Color?: string; h2Bold?: boolean; h2Italic?: boolean; h2Underline?: boolean; h2AllCaps?: boolean;
   h3Color?: string; h3Bold?: boolean; h3Italic?: boolean; h3Underline?: boolean; h3AllCaps?: boolean;
+  sectionDivider?: boolean;
+  impressionBox?: boolean;
+  bodyFontFamily?: string;
+  bodyColor?: string;
+}
+
+function cssFamilyToPdf(css: string): string | undefined {
+  if (!css) return undefined;
+  const lower = css.toLowerCase();
+  if (lower.includes("georgia")) return "Georgia";
+  if (lower.includes("times")) return "Times-Roman";
+  if (lower.includes("courier")) return "Courier";
+  if (lower.includes("arial") || lower.includes("helvetica") || lower.includes("sans")) return "Helvetica";
+  return undefined;
 }
 
 function parseTemplateOverrides(blocks: string): TemplateStyleOverrides | null {
@@ -352,6 +365,7 @@ function parseTemplateOverrides(blocks: string): TemplateStyleOverrides | null {
     if (p?.version !== 2) return null;
     const s2 = (p.sectionStyle || {}) as Record<string, unknown>;
     const s3 = (p.subsectionStyle || {}) as Record<string, unknown>;
+    const body = (p.bodyStyle || {}) as Record<string, unknown>;
     return {
       h2Color: s2.color ? String(s2.color) : undefined,
       h2Bold: Boolean(s2.bold),
@@ -363,6 +377,10 @@ function parseTemplateOverrides(blocks: string): TemplateStyleOverrides | null {
       h3Italic: Boolean(s3.italic),
       h3Underline: Boolean(s3.underline),
       h3AllCaps: Boolean(s3.allCaps),
+      sectionDivider: p.sectionDivider !== false,
+      impressionBox: p.impressionBox !== false,
+      bodyFontFamily: (body.fontFamily as string) || undefined,
+      bodyColor: (body.color as string) || undefined,
     };
   } catch { return null; }
 }
@@ -384,24 +402,57 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
   const radiologistName = settings.radiologistName || "";
   const credentials = settings.radiologistCredentials || "";
 
-  const sectionTitleStyle = (templateOverrides ? {
-    ...S.sectionTitle,
-    color: templateOverrides.h2Color || C.sectionTitle,
-    fontWeight: templateOverrides.h2Bold !== false ? "bold" : "normal",
-    fontStyle: templateOverrides.h2Italic ? "italic" : "normal",
-    textDecoration: templateOverrides.h2Underline ? "underline" : "none",
-    textTransform: templateOverrides.h2AllCaps !== false ? "uppercase" : "none",
-    borderBottomColor: templateOverrides.h2Color || C.sectionTitle,
-  } : S.sectionTitle) as typeof S.sectionTitle;
+  const showDivider = templateOverrides ? templateOverrides.sectionDivider !== false : true;
+  const showImpressionBox = templateOverrides ? templateOverrides.impressionBox !== false : true;
 
-  const subTitleStyle = (templateOverrides ? {
+  // Body text styles (apply font/color overrides)
+  const bodyFont = templateOverrides?.bodyFontFamily ? cssFamilyToPdf(templateOverrides.bodyFontFamily) : undefined;
+  const bodyColor = templateOverrides?.bodyColor || undefined;
+
+  const bodyTextStyle = {
+    ...S.sectionText,
+    ...(bodyFont ? { fontFamily: bodyFont } : {}),
+    ...(bodyColor ? { color: bodyColor } : {}),
+  } as typeof S.sectionText;
+
+  const bulletStyle = {
+    ...S.bullet,
+    ...(bodyFont ? { fontFamily: bodyFont } : {}),
+    ...(bodyColor ? { color: bodyColor } : {}),
+  } as typeof S.bullet;
+
+  const bulletTextStyle = {
+    ...S.bulletText,
+    ...(bodyFont ? { fontFamily: bodyFont } : {}),
+    ...(bodyColor ? { color: bodyColor } : {}),
+  } as typeof S.bulletText;
+
+  // Section title style
+  const sectionTitleStyle = {
+    ...S.sectionTitle,
+    color: templateOverrides?.h2Color || C.sectionTitle,
+    fontWeight: (templateOverrides?.h2Bold !== false ? "bold" : "normal") as "bold" | "normal",
+    fontStyle: (templateOverrides?.h2Italic ? "italic" : "normal") as "italic" | "normal",
+    textDecoration: templateOverrides?.h2Underline ? "underline" : "none",
+    textTransform: (templateOverrides?.h2AllCaps !== false ? "uppercase" : "none") as "uppercase" | "none",
+    borderBottomColor: templateOverrides?.h2Color || C.sectionTitle,
+    // Remove divider line if sectionDivider=false
+    ...(showDivider ? {} : { borderBottomWidth: 0, paddingBottom: 0 }),
+  } as typeof S.sectionTitle;
+
+  const subTitleStyle = {
     ...S.subTitle,
-    color: templateOverrides.h3Color || C.subheading,
-    fontWeight: templateOverrides.h3Bold ? "bold" : "normal",
-    fontStyle: templateOverrides.h3Italic ? "italic" : "normal",
-    textDecoration: templateOverrides.h3Underline ? "underline" : "none",
-    textTransform: templateOverrides.h3AllCaps ? "uppercase" : "none",
-  } : S.subTitle) as typeof S.subTitle;
+    color: templateOverrides?.h3Color || C.subheading,
+    fontWeight: (templateOverrides?.h3Bold ? "bold" : "normal") as "bold" | "normal",
+    fontStyle: (templateOverrides?.h3Italic ? "italic" : "normal") as "italic" | "normal",
+    textDecoration: templateOverrides?.h3Underline ? "underline" : "none",
+    textTransform: (templateOverrides?.h3AllCaps ? "uppercase" : "none") as "uppercase" | "none",
+  } as typeof S.subTitle;
+
+  // Impression title style for the blue box
+  const impressionTitleStyle = showImpressionBox
+    ? S.impressionTitle
+    : sectionTitleStyle;
 
   const sections = report.structuredContent
     ? parseSections(report.structuredContent)
@@ -464,15 +515,24 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
           {mainSections.map((sec) => (
             <View key={sec.heading} style={S.section}>
               <Text style={sectionTitleStyle}>{sec.heading.toUpperCase()}</Text>
-              {renderSectionBody(sec.nodes, subTitleStyle)}
+              {renderSectionBody(sec.nodes, subTitleStyle, bodyTextStyle, bulletStyle, bulletTextStyle)}
             </View>
           ))}
 
           {impressionSection && (
-            <View style={[S.section, S.impressionBox]} wrap={false}>
-              <Text style={S.impressionTitle}>{impressionSection.heading.toUpperCase()}</Text>
-              {renderSectionBody(impressionSection.nodes, subTitleStyle)}
-            </View>
+            showImpressionBox ? (
+              // Blue callout box — use minPresenceAhead to avoid orphaning without a hard break
+              <View style={[S.section, S.impressionBox]} minPresenceAhead={40}>
+                <Text style={impressionTitleStyle}>{impressionSection.heading.toUpperCase()}</Text>
+                {renderSectionBody(impressionSection.nodes, subTitleStyle, bodyTextStyle, bulletStyle, bulletTextStyle)}
+              </View>
+            ) : (
+              // Plain section — same as other sections
+              <View style={S.section}>
+                <Text style={sectionTitleStyle}>{impressionSection.heading.toUpperCase()}</Text>
+                {renderSectionBody(impressionSection.nodes, subTitleStyle, bodyTextStyle, bulletStyle, bulletTextStyle)}
+              </View>
+            )
           )}
 
           <View style={S.footer}>

@@ -254,21 +254,13 @@ fn build_template_context(name: &str, modality: &str, blocks: &str) -> String {
     if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(blocks) {
         if parsed.get("version").and_then(|v| v.as_u64()) == Some(2) {
             if let Some(sections) = parsed.get("sections").and_then(|s| s.as_array()) {
-                let desc: Vec<String> = sections.iter().filter_map(|s| {
-                    let label = s.get("label")?.as_str()?.to_string();
-                    let subs: Vec<String> = s.get("subsections")
-                        .and_then(|ss| ss.as_array())
-                        .map(|arr| arr.iter().filter_map(|sub| sub.get("label")?.as_str().map(String::from)).collect())
-                        .unwrap_or_default();
-                    if subs.is_empty() {
-                        Some(label)
-                    } else {
-                        Some(format!("{} (sub-headings: {})", label, subs.join(", ")))
-                    }
-                }).collect();
+                let labels: Vec<String> = sections
+                    .iter()
+                    .filter_map(|s| s.get("label")?.as_str().map(String::from))
+                    .collect();
                 return format!(
-                    "\n\nTemplate: \"{}\" ({})\nRequired sections in order: {}\nYou MUST produce exactly these sections and sub-headings. Do not add or remove sections.",
-                    name, modality, desc.join("; ")
+                    "\n\nTemplate: \"{}\" ({})\nRequired sections in order: {}\nYou MUST produce exactly these sections. Do not add or remove sections.",
+                    name, modality, labels.join("; ")
                 );
             }
         }
