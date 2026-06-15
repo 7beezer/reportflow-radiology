@@ -106,23 +106,47 @@ Rules:
     });
   }
 
-  try {
-    let response = await callOpenRouter(model);
-
+  async function callOpenRouterWithRetry(modelName: string): Promise<{ response: Response; waitMs: number }> {
+    const response = await callOpenRouter(modelName);
+    if (response.ok) return { response, waitMs: 0 };
     if (response.status === 429 || response.status === 529) {
-      req.log.warn({ status: response.status, model }, "Primary model rate-limited, trying fallbacks");
+      const retryAfter = response.headers.get("retry-after");
+      const waitMs = retryAfter ? Math.min(parseInt(retryAfter, 10) * 1000, 30000) : 10000;
+      return { response, waitMs };
+    }
+    return { response, waitMs: 0 };
+  }
+
+  try {
+    // Try primary model with optional retry
+    let { response, waitMs } = await callOpenRouterWithRetry(model);
+    if (waitMs > 0) {
+      req.log.warn({ status: response.status, model, waitMs }, "Rate limited; retrying after delay");
+      await new Promise(r => setTimeout(r, waitMs));
+      response = await callOpenRouter(model);
+    }
+
+    if (!response.ok) {
+      // Try fallback models with retry logic
       for (const fallbackModel of FALLBACK_MODELS) {
         if (fallbackModel === model) continue;
-        response = await callOpenRouter(fallbackModel);
-        if (response.ok) break;
+        let { response: fbResponse, waitMs: fbWait } = await callOpenRouterWithRetry(fallbackModel);
+        if (fbWait > 0) {
+          req.log.warn({ status: fbResponse.status, model: fallbackModel, waitMs: fbWait }, "Fallback rate limited; retrying after delay");
+          await new Promise(r => setTimeout(r, fbWait));
+          fbResponse = await callOpenRouter(fallbackModel);
+        }
+        if (fbResponse.ok) {
+          response = fbResponse;
+          break;
+        }
       }
     }
 
     if (!response.ok) {
       const errorText = await response.text();
       req.log.error({ status: response.status, error: errorText }, "OpenRouter API error");
-      const fallback = generateFallbackStructure(rawDictation, report.modality, report.studyType);
-      res.json(fallback);
+      res.status(502).json({ error: "AI service is currently rate-limited. Please wait 30 seconds and try again." });
       return;
     }
 

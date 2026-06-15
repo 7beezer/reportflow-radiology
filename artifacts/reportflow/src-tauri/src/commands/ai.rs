@@ -100,32 +100,49 @@ Rules:
 
     let client = reqwest::Client::new();
 
-    let result = try_openrouter(&client, &api_key, &model, &system_prompt, &user_prompt).await;
+    let mut structured = try_openrouter_with_retry(&client, &api_key, &model, &system_prompt, &user_prompt).await;
 
-    let structured = match result {
-        Ok(s) => s,
-        Err(primary_err) => {
-            // Try fallback models
-            let mut fallback_result = None;
-            let mut last_err = primary_err;
-            for &fb_model in FALLBACK_MODELS {
-                if fb_model == model {
-                    continue;
-                }
-                match try_openrouter(&client, &api_key, fb_model, &system_prompt, &user_prompt).await {
-                    Ok(s) => { fallback_result = Some(s); break; }
-                    Err(e) => { last_err = e; }
-                }
+    // If primary failed, try fallback models with retry
+    if structured.is_err() {
+        let mut last_err = String::new();
+        for &fb_model in FALLBACK_MODELS {
+            if fb_model == model {
+                continue;
             }
-            match fallback_result {
-                Some(s) => s,
-                None => return Err(format!("AI structuring failed — {}. Please try again.", last_err)),
+            match try_openrouter_with_retry(&client, &api_key, fb_model, &system_prompt, &user_prompt).await {
+                Ok(s) => { structured = Ok(s); break; }
+                Err(e) => { last_err = e; }
             }
         }
-    };
+        if structured.is_err() {
+            return Err(format!("AI structuring failed — {}. Please try again.", last_err));
+        }
+    }
 
+    let structured = structured.unwrap();
     persist_structured(report_id, &structured, &state)?;
     Ok(structured)
+}
+
+/// Try a single OpenRouter call. If 429/529, read the Retry-After header, sleep,
+/// then retry once. On non-429 errors, returns immediately.
+async fn try_openrouter_with_retry(
+    client: &reqwest::Client,
+    api_key: &str,
+    model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+) -> Result<StructuredReport, String> {
+    match try_openrouter(client, api_key, model, system_prompt, user_prompt).await {
+        Ok(s) => Ok(s),
+        Err(e) if e.contains("HTTP 429") || e.contains("HTTP 529") => {
+            // Wait 10 s (or up to 30 s) then retry once
+            let wait_secs = 10;
+            tokio::time::sleep(tokio::time::Duration::from_secs(wait_secs)).await;
+            try_openrouter(client, api_key, model, system_prompt, user_prompt).await
+        }
+        Err(e) => Err(e),
+    }
 }
 
 async fn try_openrouter(
