@@ -100,44 +100,52 @@ Rules:
 
     let client = reqwest::Client::new();
 
-    // Try primary model immediately; if rate-limited, try fallbacks without sleeping
-    let primary = try_openrouter(&client, &api_key, &model, &system_prompt, &user_prompt).await;
-
-    let structured = match primary {
-        Ok(s) => s,
-        Err(ref primary_err) if primary_err.contains("HTTP 429") || primary_err.contains("HTTP 529") => {
-            // Try each fallback immediately (no sleep)
-            let mut fallback_result: Option<StructuredReport> = None;
-            let mut all_rate_limited = true;
-            for &fb_model in FALLBACK_MODELS {
-                if fb_model == model.as_str() {
-                    continue;
-                }
-                match try_openrouter(&client, &api_key, fb_model, &system_prompt, &user_prompt).await {
-                    Ok(s) => {
-                        all_rate_limited = false;
-                        fallback_result = Some(s);
-                        break;
-                    }
-                    Err(e) if e.contains("HTTP 429") || e.contains("HTTP 529") => {
-                        // still rate-limited, keep trying
-                    }
-                    Err(e) => {
-                        return Err(format!("AI error: {}", e));
-                    }
-                }
-            }
-            if all_rate_limited {
-                // Return a sentinel so the frontend can show a countdown + auto-retry
-                return Err("RATE_LIMITED:15".to_string());
-            }
-            fallback_result.expect("fallback_result must be Some when all_rate_limited=false")
-        }
-        Err(e) => return Err(format!("AI structuring failed — {}. Please try again.", e)),
-    };
+    let structured = try_structure_with_retries(
+        &client,
+        &api_key,
+        &model,
+        &system_prompt,
+        &user_prompt,
+    )
+    .await?;
 
     persist_structured(report_id, &structured, &state)?;
     Ok(structured)
+}
+
+async fn try_structure_with_retries(
+    client: &reqwest::Client,
+    api_key: &str,
+    primary_model: &str,
+    system_prompt: &str,
+    user_prompt: &str,
+) -> Result<StructuredReport, String> {
+    let mut models: Vec<&str> = vec![primary_model];
+    for m in FALLBACK_MODELS {
+        if m != &primary_model {
+            models.push(m);
+        }
+    }
+
+    // Two quick rounds before surfacing rate-limit UI to the frontend
+    for round in 0..2 {
+        for &model_name in &models {
+            match try_openrouter(client, api_key, model_name, system_prompt, user_prompt).await {
+                Ok(s) => return Ok(s),
+                Err(e) if is_rate_limit_error(&e) => continue,
+                Err(e) => return Err(format!("AI structuring failed — {}. Please try again.", e)),
+            }
+        }
+        if round == 0 {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+    }
+
+    Err("RATE_LIMITED:15".to_string())
+}
+
+fn is_rate_limit_error(err: &str) -> bool {
+    err.contains("HTTP 429") || err.contains("HTTP 529")
 }
 
 async fn try_openrouter(

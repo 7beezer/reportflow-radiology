@@ -1,10 +1,8 @@
 /**
- * Whisper audio capture + transcription utilities.
+ * Streaming dictation pipeline for Tauri (whisper.cpp) and Web Speech API fallback.
  *
- * Desktop (Tauri): captures mic PCM via Web Audio API → 16 kHz mono f32
- *   → whisper.cpp inference → transcript delivered chunk-by-chunk in
- *   real time via callbacks.
- * Web fallback:    uses Web Speech API (Chrome/Edge only) with interim results.
+ * Architecture:
+ *   Mic → ring buffer → VAD → sliding-window whisper worker → stabilizer → UI
  */
 
 import { isTauri, transcribeAudio } from "./backend";
@@ -44,17 +42,6 @@ export type ErrorCallback = (msg: string) => void;
 
 // ── PCM helpers ─────────────────────────────────────────────────────────────
 
-function mergeFloat32(chunks: Float32Array[]): Float32Array {
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  const merged = new Float32Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return merged;
-}
-
 function resampleFloat32(
   input: Float32Array,
   fromRate: number,
@@ -73,76 +60,274 @@ function resampleFloat32(
   return out;
 }
 
-// ── WhisperRecorder: chunked real-time transcription via Tauri ───────────────
-//
-// Uses ScriptProcessorNode for cross-platform PCM capture (WebView2 + WKWebView).
-// MediaRecorder + blob decode is unreliable on macOS where only audio/mp4 is
-// available and fragments cannot be concatenated for decodeAudioData.
+function rmsEnergy(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) sum += samples[i]! * samples[i]!;
+  return Math.sqrt(sum / samples.length);
+}
+
+// ── Ring buffer (fixed 10 s @ 16 kHz) ───────────────────────────────────────
+
+const TARGET_SAMPLE_RATE = 16000;
+const RING_BUFFER_SECONDS = 10;
+const RING_CAPACITY = TARGET_SAMPLE_RATE * RING_BUFFER_SECONDS;
+
+class AudioRingBuffer {
+  private readonly buffer = new Float32Array(RING_CAPACITY);
+  private writePos = 0;
+  private filled = 0;
+
+  push(samples: Float32Array): void {
+    for (let i = 0; i < samples.length; i++) {
+      this.buffer[this.writePos] = samples[i]!;
+      this.writePos = (this.writePos + 1) % RING_CAPACITY;
+      this.filled = Math.min(this.filled + 1, RING_CAPACITY);
+    }
+  }
+
+  lastNSamples(count: number): Float32Array {
+    const n = Math.min(count, this.filled);
+    const out = new Float32Array(n);
+    let readPos = (this.writePos - n + RING_CAPACITY) % RING_CAPACITY;
+    for (let i = 0; i < n; i++) {
+      out[i] = this.buffer[readPos]!;
+      readPos = (readPos + 1) % RING_CAPACITY;
+    }
+    return out;
+  }
+
+  get length(): number {
+    return this.filled;
+  }
+
+  clear(): void {
+    this.writePos = 0;
+    this.filled = 0;
+  }
+}
+
+// ── Energy-based VAD (WebRTC-style thresholds, no extra deps) ───────────────
+
+const VAD_SPEECH_THRESHOLD = 0.012;
+const VAD_SILENCE_THRESHOLD = 0.006;
+const VAD_MIN_SPEECH_FRAMES = 2;
+const VAD_END_SILENCE_FRAMES = 8;
+
+class EnergyVAD {
+  private speechFrames = 0;
+  private silenceFrames = 0;
+  private speaking = false;
+
+  process(samples: Float32Array): { isSpeech: boolean; phraseEnded: boolean } {
+    const energy = rmsEnergy(samples);
+    const isSpeech = this.speaking
+      ? energy > VAD_SILENCE_THRESHOLD
+      : energy > VAD_SPEECH_THRESHOLD;
+
+    if (isSpeech) {
+      this.speechFrames += 1;
+      this.silenceFrames = 0;
+      if (!this.speaking && this.speechFrames >= VAD_MIN_SPEECH_FRAMES) {
+        this.speaking = true;
+      }
+      return { isSpeech: this.speaking, phraseEnded: false };
+    }
+
+    this.speechFrames = 0;
+    if (this.speaking) {
+      this.silenceFrames += 1;
+      if (this.silenceFrames >= VAD_END_SILENCE_FRAMES) {
+        this.speaking = false;
+        this.silenceFrames = 0;
+        return { isSpeech: false, phraseEnded: true };
+      }
+      return { isSpeech: true, phraseEnded: false };
+    }
+
+    return { isSpeech: false, phraseEnded: false };
+  }
+
+  reset(): void {
+    this.speechFrames = 0;
+    this.silenceFrames = 0;
+    this.speaking = false;
+  }
+}
+
+// ── Transcript stabilizer (committed + tentative) ───────────────────────────
+
+class TranscriptStabilizer {
+  private committed = "";
+  private tentative = "";
+  private lastDecode = "";
+
+  reset(): void {
+    this.committed = "";
+    this.tentative = "";
+    this.lastDecode = "";
+  }
+
+  /** Commit all tentative text (e.g. on phrase end / stop). */
+  finalizePhrase(): void {
+    if (this.tentative) {
+      this.committed = joinText(this.committed, this.tentative);
+      this.tentative = "";
+    }
+    this.lastDecode = "";
+  }
+
+  update(decode: string): { full: string; committed: string; tentative: string; changed: boolean } {
+    const normalized = decode.trim();
+    if (!normalized) {
+      return { full: this.full(), committed: this.committed, tentative: this.tentative, changed: false };
+    }
+
+    const prevWords = this.lastDecode ? this.lastDecode.split(/\s+/) : [];
+    const currWords = normalized.split(/\s+/);
+
+    let stableLen = 0;
+    for (let i = 0; i < Math.min(prevWords.length, currWords.length); i++) {
+      if (prevWords[i] === currWords[i]) stableLen = i + 1;
+      else break;
+    }
+
+    const stableText = currWords.slice(0, stableLen).join(" ");
+    const newTentative = currWords.slice(stableLen).join(" ");
+
+    const prevFull = this.full();
+    if (stableText) {
+      this.committed = joinText(this.committed, stableText);
+    }
+    this.tentative = newTentative;
+    this.lastDecode = normalized;
+
+    const full = this.full();
+    return {
+      full,
+      committed: this.committed,
+      tentative: this.tentative,
+      changed: full !== prevFull,
+    };
+  }
+
+  full(): string {
+    return joinText(this.committed, this.tentative);
+  }
+
+  getTentative(): string {
+    return this.tentative;
+  }
+}
+
+function joinText(a: string, b: string): string {
+  if (!a) return b;
+  if (!b) return a;
+  return `${a} ${b}`;
+}
+
+// ── Streaming WhisperRecorder ─────────────────────────────────────────────────
 
 export interface WhisperCallbacks {
-  /** Called with the transcript of each processed chunk */
-  onChunk: (text: string) => void;
-  /** Called when a chunk starts or finishes processing */
+  /** Stable + tentative transcript for the current dictation session */
+  onTranscript: (full: string, tentative: string) => void;
+  /** Called when a decode pass starts or finishes */
   onProcessing: (active: boolean) => void;
-  /** Called on per-chunk failures; fatal after MAX_CONSECUTIVE_ERRORS */
+  /** Called on per-decode failures; fatal after MAX_CONSECUTIVE_ERRORS */
   onError?: (msg: string) => void;
 }
 
-const CHUNK_INTERVAL_MS = 4000;
-const MIN_SAMPLES = 3200; // ~0.2 s at 16 kHz
-const MAX_CONSECUTIVE_ERRORS = 3;
+const DECODE_INTERVAL_MS = 800;
+const WINDOW_SECONDS = 4;
+const WINDOW_SAMPLES = TARGET_SAMPLE_RATE * WINDOW_SECONDS;
+const MIN_DECODE_SAMPLES = TARGET_SAMPLE_RATE * 0.4;
+const MAX_CONSECUTIVE_ERRORS = 4;
 
 export class WhisperRecorder {
   private audioCtx: AudioContext | null = null;
   private processor: ScriptProcessorNode | null = null;
   private source: MediaStreamAudioSourceNode | null = null;
   private silentGain: GainNode | null = null;
-  private pcmChunks: Float32Array[] = [];
-  private sampleRate = 48000;
   private stream: MediaStream | null = null;
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private callbacks: WhisperCallbacks | null = null;
   private stopped = false;
   private consecutiveErrors = 0;
+  private decoding = false;
+  private hadSpeech = false;
+
+  private readonly ring = new AudioRingBuffer();
+  private readonly vad = new EnergyVAD();
+  private readonly stabilizer = new TranscriptStabilizer();
+  private captureSampleRate = 48000;
 
   async start(callbacks: WhisperCallbacks): Promise<void> {
     this.callbacks = callbacks;
     this.stopped = false;
-    this.pcmChunks = [];
     this.consecutiveErrors = 0;
+    this.decoding = false;
+    this.hadSpeech = false;
+    this.ring.clear();
+    this.vad.reset();
+    this.stabilizer.reset();
 
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    this.stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
     this.audioCtx = new AudioContext();
-    this.sampleRate = this.audioCtx.sampleRate;
+    this.captureSampleRate = this.audioCtx.sampleRate;
 
     this.source = this.audioCtx.createMediaStreamSource(this.stream);
-    this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
+    this.processor = this.audioCtx.createScriptProcessor(2048, 1, 1);
     this.processor.onaudioprocess = (ev) => {
       if (this.stopped) return;
-      this.pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+      const raw = ev.inputBuffer.getChannelData(0);
+      const pcm = resampleFloat32(new Float32Array(raw), this.captureSampleRate, TARGET_SAMPLE_RATE);
+      this.ring.push(pcm);
+      const vadResult = this.vad.process(pcm);
+      if (vadResult.isSpeech) this.hadSpeech = true;
+      if (vadResult.phraseEnded) {
+        this.stabilizer.finalizePhrase();
+        this.hadSpeech = false;
+        this.notifyTranscript("");
+      }
     };
 
-    // Route through zero-gain node so onaudioprocess fires without speaker output
     this.silentGain = this.audioCtx.createGain();
     this.silentGain.gain.value = 0;
     this.source.connect(this.processor);
     this.processor.connect(this.silentGain);
     this.silentGain.connect(this.audioCtx.destination);
 
-    this.intervalId = setInterval(() => void this.flushChunk(), CHUNK_INTERVAL_MS);
+    this.intervalId = setInterval(() => void this.decodeWindow(), DECODE_INTERVAL_MS);
   }
 
-  private async flushChunk(): Promise<void> {
-    if (!this.pcmChunks.length || !this.callbacks) return;
-    const raw = mergeFloat32(this.pcmChunks.splice(0));
+  private notifyTranscript(tentative?: string): void {
+    this.callbacks?.onTranscript(
+      this.stabilizer.full(),
+      tentative ?? this.stabilizer.getTentative(),
+    );
+  }
+
+  private async decodeWindow(): Promise<void> {
+    if (this.stopped || this.decoding || !this.callbacks) return;
+    if (!this.hadSpeech && this.ring.length < MIN_DECODE_SAMPLES) return;
+
+    const windowPcm = this.ring.lastNSamples(WINDOW_SAMPLES);
+    if (windowPcm.length < MIN_DECODE_SAMPLES) return;
+
+    this.decoding = true;
     this.callbacks.onProcessing(true);
     try {
-      const pcm = resampleFloat32(raw, this.sampleRate, 16000);
-      if (pcm.length < MIN_SAMPLES) return;
-      const text = await transcribeAudio(Array.from(pcm), "en");
+      const text = await transcribeAudio(
+        Array.from(windowPcm),
+        "en",
+        this.stabilizer.full() || undefined,
+      );
       this.consecutiveErrors = 0;
       if (text.trim()) {
-        this.callbacks.onChunk(text.trim());
+        const result = this.stabilizer.update(text.trim());
+        if (result.changed) this.notifyTranscript(result.tentative);
       }
     } catch (err) {
       this.consecutiveErrors += 1;
@@ -153,6 +338,7 @@ export class WhisperRecorder {
         await this.stop();
       }
     } finally {
+      this.decoding = false;
       if (!this.stopped) this.callbacks?.onProcessing(false);
     }
   }
@@ -164,13 +350,16 @@ export class WhisperRecorder {
       this.intervalId = null;
     }
 
-    try {
-      if (this.pcmChunks.length > 0) {
-        await this.flushChunk();
+    if (!this.decoding && this.ring.length >= MIN_DECODE_SAMPLES) {
+      try {
+        await this.decodeWindow();
+      } catch {
+        /* non-fatal */
       }
-    } catch {
-      // final flush errors are non-fatal on stop
     }
+
+    this.stabilizer.finalizePhrase();
+    this.notifyTranscript("");
 
     this.processor?.disconnect();
     this.source?.disconnect();

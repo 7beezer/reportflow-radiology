@@ -9,6 +9,7 @@ import {
   Document, Image, Page, StyleSheet, Text, View, pdf,
 } from "@react-pdf/renderer";
 import type { Report, Settings } from "./backend";
+import { isTauri } from "./backend";
 
 // ── Header style themes ────────────────────────────────────────────────────────
 
@@ -613,7 +614,9 @@ export async function downloadReportPDF(
 ): Promise<void> {
   const templateOverrides = templateBlocks ? parseTemplateOverrides(templateBlocks) : null;
   const resolvedStyle = headerStyle ?? getHeaderStyle();
-  const blob = await pdf(
+  const filename = `Report_${report.patientId}_${report.studyDate}.pdf`;
+
+  const doc = (
     <ReportPDFDoc
       report={report}
       settings={settings}
@@ -622,12 +625,39 @@ export async function downloadReportPDF(
       templateOverrides={templateOverrides}
       headerStyle={resolvedStyle}
     />
-  ).toBlob();
+  );
+
+  // Yield to the UI thread before heavy layout (prevents WebView2 hang)
+  await new Promise((r) => setTimeout(r, 0));
+
+  const blob = await Promise.race([
+    pdf(doc).toBlob(),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("PDF generation timed out after 90 seconds")), 90_000)
+    ),
+  ]);
+
+  if (isTauri()) {
+    const { save } = await import("@tauri-apps/plugin-dialog");
+    const { writeFile } = await import("@tauri-apps/plugin-fs");
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const filePath = await save({
+      defaultPath: filename,
+      filters: [{ name: "PDF", extensions: ["pdf"] }],
+    });
+    if (filePath) {
+      await writeFile(filePath, bytes);
+    }
+    return;
+  }
+
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `Report_${report.patientId}_${report.studyDate}.pdf`;
+  a.download = filename;
+  document.body.appendChild(a);
   a.click();
+  a.remove();
   URL.revokeObjectURL(url);
 }
 

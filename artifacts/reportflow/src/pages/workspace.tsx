@@ -6,6 +6,7 @@ import {
   checkWhisperModelReady, downloadWhisperModel, getTemplates,
 } from "@/lib/backend";
 import { WhisperRecorder, WebSpeechRecorder, canUseWhisper } from "@/lib/whisper";
+import { buildTemplateSkeletonHtml, parseTemplateSections } from "@/lib/template-utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -100,7 +101,7 @@ function DictationBar({ isListening, isProcessingChunk, interimText, isWhisper }
         <><motion.span className="mt-1 shrink-0 w-2 h-2 rounded-full bg-red-500"
           animate={{ scale: [1, 1.5, 1], opacity: [1, 0.5, 1] }} transition={{ duration: 1.1, repeat: Infinity }} />
           <span className="text-xs text-red-500 dark:text-red-400 font-medium">
-            {isWhisper ? "Recording — transcribes every ~4 s" : "Listening…"}
+            {isWhisper ? "Listening — streaming transcription" : "Listening…"}
           </span></>
       )}
     </div>
@@ -147,9 +148,6 @@ function parseTemplateStyleCss(blocks: string): WorkspaceStyleCss | null {
   } catch { return null; }
 }
 
-function isTemplateV2(x: unknown): x is { version: number; sections: Array<{ label?: string; subsections?: Array<{ label?: string }> }> } {
-  return typeof x === "object" && x !== null && "version" in x && (x as Record<string, unknown>).version === 2 && "sections" in x;
-}
 
 // ── Main ──────────────────────────────────────────────────────────────────────
 
@@ -194,8 +192,10 @@ export default function Workspace() {
   const [isProcessingChunk, setIsProcessingChunk] = useState(false);
   const [interimText, setInterimText] = useState("");
   const [activeTemplateId, setActiveTemplateId] = useState<number | null>(null);
+  const [structuredTemplateId, setStructuredTemplateId] = useState<number | null>(null);
   const [templateChanged, setTemplateChanged] = useState(false);
   const [showTemplatePreview, setShowTemplatePreview] = useState(false);
+  const dictationBaseRef = useRef("");
 
   const { data: templates } = useQuery({ queryKey: ["templates"], queryFn: getTemplates });
 
@@ -260,6 +260,19 @@ export default function Workspace() {
     }
   }, [report?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const applyTemplateToEditor = useCallback((templateId: number | null, options?: { forceSkeleton?: boolean }) => {
+    if (!editor) return;
+    const template = templateId != null ? templates?.find(t => t.id === templateId) : null;
+    if (template) {
+      const skeleton = buildTemplateSkeletonHtml(template.blocks);
+      if (skeleton) editor.commands.setContent(skeleton);
+      return;
+    }
+    if (options?.forceSkeleton) {
+      editor.commands.setContent("");
+    }
+  }, [editor, templates]);
+
   useEffect(() => {
     if (!report || !editor) return;
     setRawDictation(report.rawDictation ?? "");
@@ -268,11 +281,12 @@ export default function Workspace() {
       if (hasHtml) {
         editor.commands.setContent(report.structuredContent);
       } else {
-        // Legacy plain-text content — wrap in paragraphs
         const html = `<p>${report.structuredContent.replace(/\n\n/g, "</p><p>").replace(/\n/g, "<br>")}</p>`;
         editor.commands.setContent(html);
       }
       setIsStructured(true);
+      setStructuredTemplateId(report.templateId ?? null);
+      setTemplateChanged(false);
     } else if (report.clinicalHistory || report.findings || report.impression) {
       const html = [
         report.clinicalHistory ? `<h2>Clinical History</h2><p>${report.clinicalHistory}</p>` : "",
@@ -281,8 +295,14 @@ export default function Workspace() {
       ].filter(Boolean).join("");
       editor.commands.setContent(html);
       setIsStructured(true);
+      setStructuredTemplateId(report.templateId ?? null);
+      setTemplateChanged(false);
+    } else if (report.templateId != null && templates?.length) {
+      applyTemplateToEditor(report.templateId);
+      setIsStructured(false);
+      setStructuredTemplateId(null);
     }
-  }, [report?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [report?.id, templates]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (canUseWhisper()) checkWhisperModelReady().then(setWhisperReady);
@@ -327,6 +347,21 @@ export default function Workspace() {
     }
   };
 
+  const updateDictationFromStream = useCallback((sessionText: string, tentative: string) => {
+    const prefix = dictationBaseRef.current;
+    const combined = joinDictation(prefix, sessionText);
+    const display = tentative ? `${combined} ${tentative}`.trim() : combined;
+    setRawDictation(display);
+    setInterimText(tentative);
+    if (sessionText.trim()) autoSaveDictation(combined);
+  }, [autoSaveDictation]);
+
+  function joinDictation(prefix: string, session: string): string {
+    if (!prefix) return session.trim();
+    if (!session.trim()) return prefix;
+    return `${prefix} ${session.trim()}`;
+  }
+
   const toggleMic = async () => {
     if (canUseWhisper()) {
       if (!whisperReady) {
@@ -340,16 +375,18 @@ export default function Workspace() {
         try {
           setIsProcessingChunk(true);
           await whisperRecRef.current.stop();
+          dictationBaseRef.current = rawDictationRef.current.trim();
           toast.success("Transcription complete");
         } catch (err) { toast.error(`Transcription failed: ${err}`); }
         finally { setIsProcessingChunk(false); setInterimText(""); }
         whisperRecRef.current = null;
       } else {
         try {
+          dictationBaseRef.current = rawDictationRef.current.trim();
           const rec = new WhisperRecorder();
           await rec.start({
-            onChunk: (text) => { appendTranscript(text); setInterimText(""); },
-            onProcessing: (active) => { setIsProcessingChunk(active); if (active) setInterimText(""); },
+            onTranscript: (full, tentative) => updateDictationFromStream(full, tentative),
+            onProcessing: (active) => setIsProcessingChunk(active),
             onError: (msg) => {
               toast.error(msg);
               if (msg.startsWith("Dictation stopped")) {
@@ -386,9 +423,28 @@ export default function Workspace() {
   const handleTemplateChange = useCallback((value: string) => {
     const id = value === "none" ? null : parseInt(value, 10);
     setActiveTemplateId(id);
-    setTemplateChanged(true);
+    setShowTemplatePreview(false);
+
+    if (isStructured && id === structuredTemplateId && report?.structuredContent) {
+      editor?.commands.setContent(report.structuredContent);
+      setTemplateChanged(false);
+      setIsStructured(true);
+      updateMut.mutate({ templateId: id });
+      return;
+    }
+
+    if (isStructured && id !== structuredTemplateId) {
+      setTemplateChanged(true);
+      setIsStructured(false);
+      applyTemplateToEditor(id, { forceSkeleton: true });
+    } else {
+      setTemplateChanged(false);
+      applyTemplateToEditor(id, { forceSkeleton: true });
+      if (!isStructured) setIsStructured(false);
+    }
+
     updateMut.mutate({ templateId: id });
-  }, [updateMut]);
+  }, [updateMut, isStructured, structuredTemplateId, report?.structuredContent, editor, applyTemplateToEditor]);
 
   // Use a ref so startRetryCountdown can call handleStructure without circular deps
   const handleStructureRef = useRef<() => void>(() => {});
@@ -447,6 +503,8 @@ export default function Workspace() {
         structuredContent: html,
       });
       setIsStructured(true);
+      setStructuredTemplateId(activeTemplateId);
+      setTemplateChanged(false);
       queryClient.invalidateQueries({ queryKey: ["report", reportId] });
       toast.success("Report structured — review and edit as needed.");
     } catch (err) {
@@ -558,10 +616,10 @@ export default function Workspace() {
       </div>
 
       {/* Split pane */}
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 overflow-hidden min-w-0">
 
         {/* ── Left: Raw dictation ─────────────────────────────────────────── */}
-        <div className="flex flex-col w-1/2 border-r overflow-hidden">
+        <div className="flex flex-col w-1/2 min-w-0 border-r overflow-hidden">
           {/* Dictation toolbar */}
           <div className="flex items-center justify-between px-4 py-2.5 border-b bg-card/50 shrink-0">
             <div className="flex items-center gap-2">
@@ -594,19 +652,13 @@ export default function Workspace() {
 
           <DictationBar isListening={isListening} isProcessingChunk={isProcessingChunk} interimText={interimText} isWhisper={isTauri()} />
 
-          {isTauri() && !isListening && (
-            <div className="px-4 py-1.5 bg-green-50 dark:bg-green-950/30 border-b border-green-200/60 dark:border-green-900/40 shrink-0">
-              <p className="text-xs text-green-700 dark:text-green-400">🔒 Local — speech stays on your device</p>
-            </div>
-          )}
-
           {/* Dictation text + Structure button — fixed layout, button always visible */}
           <div className="flex flex-col flex-1 overflow-hidden p-4 gap-3" style={{ minHeight: 0 }}>
             <Textarea
               value={rawDictation}
               onChange={(e) => { setRawDictation(e.target.value); autoSaveDictation(e.target.value); }}
               placeholder={isTauri()
-                ? "Click 'Dictate' to start — transcribes in ~4 s chunks."
+                ? "Click 'Dictate' to start — near real-time streaming transcription."
                 : "Start dictating or type your findings here…"}
               className="flex-1 resize-none text-sm leading-relaxed font-mono border-border/50 focus-visible:ring-primary/30 bg-background"
             />
@@ -636,14 +688,20 @@ export default function Workspace() {
                     </SelectContent>
                   </Select>
                   {activeTemplate && (
-                    <button
+                    <Button
                       type="button"
-                      onClick={() => setShowTemplatePreview(v => !v)}
-                      className="h-8 w-8 flex items-center justify-center rounded hover:bg-accent shrink-0"
+                      variant="outline"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
                       title="Preview template sections"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setShowTemplatePreview((v) => !v);
+                      }}
                     >
                       <Eye className="h-3.5 w-3.5 text-muted-foreground" />
-                    </button>
+                    </Button>
                   )}
                 </div>
                 {templateChanged && isStructured && (
@@ -688,7 +746,7 @@ export default function Workspace() {
         </div>
 
         {/* ── Right: Structured report (A4-style document view) ───────────── */}
-        <div className="flex flex-col w-1/2 overflow-hidden bg-zinc-100 dark:bg-zinc-900">
+        <div className="flex flex-col w-1/2 min-w-0 overflow-hidden bg-zinc-100 dark:bg-zinc-900">
           {/* Top bar */}
           <div className="flex items-center justify-between px-4 py-2.5 border-b bg-card shrink-0">
             <span className="text-sm font-medium">Structured Report</span>
@@ -699,8 +757,8 @@ export default function Workspace() {
             )}
           </div>
 
-          {/* Formatting toolbar — always visible when structured */}
-          {isStructured && (
+          {/* Formatting toolbar — visible when structured or template skeleton shown */}
+          {(isStructured || (activeTemplate && !isStructuring && retryCountdown === null)) && (
             <div className="shrink-0 bg-card border-b">
               <Toolbar editor={editor} />
             </div>
@@ -745,7 +803,7 @@ export default function Workspace() {
                     <X className="h-3 w-3" />Cancel and retry manually
                   </button>
                 </motion.div>
-              ) : isStructured ? (
+              ) : isStructured || (activeTemplate && editor?.getHTML().includes("<h2")) ? (
                 <motion.div
                   key="editor"
                   initial={{ opacity: 0, y: 8 }}
@@ -792,23 +850,10 @@ export default function Workspace() {
 // ── Template preview panel ─────────────────────────────────────────────────────
 
 function TemplatePreviewPanel({ blocks }: { blocks: string }) {
-  let sections: { label: string; subsections?: string[] }[] = [];
-  try {
-    const parsed: unknown = JSON.parse(blocks);
-    if (isTemplateV2(parsed) && Array.isArray(parsed.sections)) {
-      sections = parsed.sections.map((s) => ({
-        label: String(s.label || ""),
-        subsections: Array.isArray(s.subsections)
-          ? s.subsections.map((sub) => String(sub.label || "")).filter(Boolean)
-          : undefined,
-      }));
-    } else if (Array.isArray(parsed)) {
-      sections = parsed
-        .filter((b: unknown) => typeof b === "object" && b !== null && "label" in b)
-        .map((b: unknown) => ({ label: String((b as Record<string, unknown>).label || "") }))
-        .filter((s) => s.label);
-    }
-  } catch { /* ignore */ }
+  const sections = parseTemplateSections(blocks).map((s) => ({
+    label: s.label,
+    subsections: s.subsections,
+  }));
 
   if (sections.length === 0) return null;
 

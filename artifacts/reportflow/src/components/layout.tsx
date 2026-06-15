@@ -68,9 +68,9 @@ export function Sidebar() {
 
 export function AppLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="min-h-screen bg-background">
+    <div className="h-screen overflow-hidden bg-background flex">
       <Sidebar />
-      <main className="lg:pl-64 flex-1 h-screen overflow-y-auto">
+      <main className="lg:pl-64 flex-1 h-screen overflow-y-auto overscroll-y-contain min-w-0">
         <WhisperBanner />
         {children}
       </main>

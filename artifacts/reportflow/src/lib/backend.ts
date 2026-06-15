@@ -267,7 +267,11 @@ export async function downloadWhisperModel(): Promise<string> {
   return invoke<string>("download_whisper_model");
 }
 
-export async function transcribeAudio(pcm: number[], language?: string): Promise<string> {
+export async function transcribeAudio(
+  pcm: number[],
+  language?: string,
+  prompt?: string,
+): Promise<string> {
   if (!isTauri()) throw new Error("Local transcription requires the desktop app.");
-  return invoke<string>("transcribe_audio", { pcm, language });
+  return invoke<string>("transcribe_audio", { pcm, language, prompt });
 }
