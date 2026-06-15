@@ -66,28 +66,14 @@ fn migrate(conn: &Connection) -> Result<()> {
         [],
     )?;
 
-    // Re-seed if system templates are missing or still in the old {"heading":...} format
-    let needs_seed: bool = {
-        let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM templates WHERE is_system = 1",
-            [],
-            |row| row.get(0),
-        )?;
-        if count == 0 {
-            true
-        } else {
-            let old_fmt: i64 = conn.query_row(
-                "SELECT COUNT(*) FROM templates WHERE is_system = 1 AND blocks NOT LIKE '%\"version\":2%'",
-                [],
-                |row| row.get(0),
-            )?;
-            old_fmt > 0
-        }
-    };
+    // Seed system templates if none exist yet
+    let count: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM templates WHERE is_system = 1",
+        [],
+        |row| row.get(0),
+    )?;
 
-    if needs_seed {
-        // Remove stale system templates (old format or missing) and re-seed
-        conn.execute("DELETE FROM templates WHERE is_system = 1", [])?;
+    if count == 0 {
         seed_templates(conn)?;
     }
 
