@@ -619,7 +619,7 @@ export default function Workspace() {
                   </div>
                   <div className="text-center">
                     <p className="text-sm font-medium text-foreground">AI is structuring your report…</p>
-                    <p className="text-xs mt-1">This may take up to 30 s — free models auto-retry if rate-limited.</p>
+                    <p className="text-xs mt-1">This may take 5–15 seconds on free models.</p>
                   </div>
                 </motion.div>
               ) : isStructured ? (
