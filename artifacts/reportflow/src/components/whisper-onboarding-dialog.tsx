@@ -8,21 +8,18 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { Mic, Download, CheckCircle2, Loader2, Wifi, HardDrive, Zap, AlertTriangle } from "lucide-react";
+import { Mic, Download, CheckCircle2, Loader2, HardDrive, Zap, AlertTriangle } from "lucide-react";
 
 /**
- * Persistent flags (localStorage):
- *   whisper-onboarding-complete  — set after a successful download
- *   whisper-onboarding-skipped   — set when the user explicitly clicks "Skip for now"
+ * Persistent flag (localStorage):
+ *   whisper-onboarding-complete — set after a successful download
  *
  * Dialog logic on every Tauri launch:
- *   - Model present → no dialog (clear stale flags)
- *   - Model missing + COMPLETE flag → model was deleted → re-show dialog (clear flags)
- *   - Model missing + SKIP flag → user skipped before and never completed → stay silent
- *   - Model missing + no flags → first launch → show dialog
+ *   - Model present → no dialog
+ *   - Model missing + no COMPLETE flag → first launch → show dialog (mandatory)
+ *   - Model missing + COMPLETE flag set → model was deleted → re-show dialog (mandatory)
  */
 
-const SKIP_KEY = "whisper-onboarding-skipped";
 const COMPLETE_KEY = "whisper-onboarding-complete";
 
 type Stage = "intro" | "downloading" | "done";
@@ -47,37 +44,20 @@ export function WhisperOnboardingDialog() {
     checkWhisperModelReady()
       .then((ready) => {
         if (ready) {
-          // Model present — ensure flags are clean, never show dialog
-          localStorage.removeItem(SKIP_KEY);
+          localStorage.removeItem(COMPLETE_KEY);
           return;
         }
-
-        const wasComplete = localStorage.getItem(COMPLETE_KEY);
-        const wasSkipped = localStorage.getItem(SKIP_KEY);
-
-        if (wasComplete) {
+        if (localStorage.getItem(COMPLETE_KEY)) {
           // Model was previously set up but is now missing (deleted/moved)
           localStorage.removeItem(COMPLETE_KEY);
-          localStorage.removeItem(SKIP_KEY);
           setModelWasDeleted(true);
-          setOpen(true);
-        } else if (!wasSkipped) {
-          // First launch — model never downloaded
-          setOpen(true);
         }
-        // wasSkipped && !wasComplete → user chose to skip and never downloaded → stay silent
-      })
-      .catch(() => {
         setOpen(true);
-      });
+      })
+      .catch(() => setOpen(true));
 
     return () => { unlistenRef.current?.(); };
   }, []);
-
-  const handleSkip = () => {
-    localStorage.setItem(SKIP_KEY, "1");
-    setOpen(false);
-  };
 
   const handleDownload = async () => {
     setStage("downloading");
@@ -97,7 +77,6 @@ export function WhisperOnboardingDialog() {
       unlistenRef.current?.();
       unlistenRef.current = null;
       localStorage.setItem(COMPLETE_KEY, "1");
-      localStorage.removeItem(SKIP_KEY);
       setStage("done");
     } catch (e) {
       unlistenRef.current?.();
@@ -140,43 +119,31 @@ export function WhisperOnboardingDialog() {
               </DialogDescription>
             </DialogHeader>
 
-            {!modelWasDeleted && (
-              <div className="space-y-3 py-2">
-                <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
-                  <HardDrive className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-                  <div>
-                    <p className="text-sm font-medium">One-time download (~244 MB)</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">Stored locally and never re-downloaded.</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
-                  <Zap className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-                  <div>
-                    <p className="text-sm font-medium">Works fully offline after setup</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">No internet required during dictation.</p>
-                  </div>
-                </div>
-                <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
-                  <Wifi className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-                  <div>
-                    <p className="text-sm font-medium">Requires internet now</p>
-                    <p className="text-xs text-muted-foreground mt-0.5">A connection is needed for this one-time download only.</p>
-                  </div>
+            <div className="space-y-3 py-2">
+              <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
+                <HardDrive className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-sm font-medium">One-time download (~244 MB)</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">Stored locally and never re-downloaded.</p>
                 </div>
               </div>
-            )}
+              <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
+                <Zap className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-sm font-medium">Works fully offline after setup</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">No internet required during dictation.</p>
+                </div>
+              </div>
+            </div>
 
             {error && (
               <p className="text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-md">{error}</p>
             )}
 
-            <div className="flex flex-col gap-2 pt-2">
+            <div className="pt-2">
               <Button className="w-full" onClick={handleDownload}>
                 <Download className="h-4 w-4 mr-2" />
                 {modelWasDeleted ? "Re-download Voice Engine" : "Download Voice Engine"}
-              </Button>
-              <Button variant="ghost" className="w-full text-muted-foreground" onClick={handleSkip}>
-                Skip for now
               </Button>
             </div>
           </>
@@ -224,7 +191,7 @@ export function WhisperOnboardingDialog() {
               </div>
               <DialogTitle className="text-xl">Voice engine ready!</DialogTitle>
               <DialogDescription className="text-center text-sm mt-1">
-                Whisper is installed and ready. Use the microphone button in the workspace to start dictating — transcription runs fully on-device.
+                Whisper is installed. Use the microphone button in the workspace to start dictating — transcription runs fully on-device.
               </DialogDescription>
             </DialogHeader>
 
