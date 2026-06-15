@@ -64,7 +64,7 @@ A professional, enterprise-grade radiology dictation and reporting application. 
 - **whisper-rs audio pipeline**: JS records with `MediaRecorder` → resamples to 16 kHz mono Float32Array via `OfflineAudioContext` → `Array.from(pcmFloat32)` → `invoke("transcribe_audio")` → Rust whisper.cpp inference → returned transcript string.
 - **Header & Signature**: Stored in `localStorage` as base64 data URLs. Shown in the report view and embedded in the PDF. Completely optional — absent means the report renders without them.
 - **AI structuring**: OpenRouter via raw fetch; returns JSON `{clinicalHistory, findings, impression, structuredContent}`. `structuredContent` is HTML with h2/h3/p tags that loads directly into Tiptap. Markdown fences stripped before `JSON.parse`. Fallback chain: `llama-3.3-70b-instruct:free` → `gemma-4-31b-it:free` → `llama-3.2-3b-instruct:free`.
-- **SQLite (Tauri mode)**: Single-file DB at `~/.reportflow/reportflow.db`. `rusqlite` with `bundled` feature so no system SQLite needed. 14 built-in templates seeded on first run.
+- **SQLite (Tauri mode)**: Single-file DB at `~/.reportflow/reportflow.db`. `rusqlite` with `bundled` feature so no system SQLite needed. 23 built-in templates seeded on first run.
 
 ## Product
 

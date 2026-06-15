@@ -73,16 +73,26 @@ router.patch("/templates/:id", async (req, res): Promise<void> => {
     return;
   }
 
+  const [existing] = await db
+    .select({ isDefault: templatesTable.isDefault })
+    .from(templatesTable)
+    .where(eq(templatesTable.id, params.data.id));
+
+  if (!existing) {
+    res.status(404).json({ error: "Template not found" });
+    return;
+  }
+
+  if (existing.isDefault) {
+    res.status(403).json({ error: "Cannot edit system templates" });
+    return;
+  }
+
   const [template] = await db
     .update(templatesTable)
     .set(parsed.data)
     .where(eq(templatesTable.id, params.data.id))
     .returning();
-
-  if (!template) {
-    res.status(404).json({ error: "Template not found" });
-    return;
-  }
 
   res.json(template);
 });
@@ -94,15 +104,22 @@ router.delete("/templates/:id", async (req, res): Promise<void> => {
     return;
   }
 
-  const [template] = await db
-    .delete(templatesTable)
-    .where(eq(templatesTable.id, params.data.id))
-    .returning();
+  const [existing] = await db
+    .select({ isDefault: templatesTable.isDefault })
+    .from(templatesTable)
+    .where(eq(templatesTable.id, params.data.id));
 
-  if (!template) {
+  if (!existing) {
     res.status(404).json({ error: "Template not found" });
     return;
   }
+
+  if (existing.isDefault) {
+    res.status(403).json({ error: "Cannot delete system templates" });
+    return;
+  }
+
+  await db.delete(templatesTable).where(eq(templatesTable.id, params.data.id));
 
   res.sendStatus(204);
 });
