@@ -99,24 +99,35 @@ export default function ReportView() {
     const scope = `#rfw-view-${reportId}`;
     const lines: string[] = [];
 
-    // Section heading (h2) overrides
-    const h2Rules = [viewStyleCss?.h2 || ""].filter(Boolean).join("; ");
-    const dividerRule = !sectionDivider ? "border-bottom-width: 0 !important; padding-bottom: 0 !important;" : "";
-    if (h2Rules || dividerRule) {
-      lines.push(`${scope} h2 { ${[h2Rules, dividerRule].filter(Boolean).join(" ")} }`);
-    }
+    if (viewStyleCss) {
+      // Template is active — emit full heading rules (template owns all appearance)
+      const h2Rules: string[] = [];
+      if (viewStyleCss.h2) h2Rules.push(viewStyleCss.h2);
+      // Always emit structural defaults so spacing is preserved
+      h2Rules.push("margin-top: 1.5rem !important; margin-bottom: 0.5rem !important; padding-bottom: 0.25rem !important");
+      if (sectionDivider) {
+        h2Rules.push("border-bottom: 1px solid rgba(0,0,0,0.15) !important");
+      } else {
+        h2Rules.push("border-bottom: none !important");
+      }
+      lines.push(`${scope} h2 { ${h2Rules.join("; ")} }`);
 
-    // Sub-heading (h3) overrides
-    if (viewStyleCss?.h3) {
-      lines.push(`${scope} h3 { ${viewStyleCss.h3} }`);
-    }
+      const h3Rules: string[] = [];
+      if (viewStyleCss.h3) h3Rules.push(viewStyleCss.h3);
+      h3Rules.push("margin-top: 1rem !important; margin-bottom: 0.25rem !important");
+      lines.push(`${scope} h3 { ${h3Rules.join("; ")} }`);
 
-    // Body text overrides
-    if (viewStyleCss?.bodyFontFamily) {
-      lines.push(`${scope} { font-family: ${viewStyleCss.bodyFontFamily} !important; }`);
-    }
-    if (viewStyleCss?.bodyColor) {
-      lines.push(`${scope} { color: ${viewStyleCss.bodyColor} !important; }`);
+      if (viewStyleCss.bodyFontFamily) {
+        lines.push(`${scope} { font-family: ${viewStyleCss.bodyFontFamily} !important; }`);
+      }
+      if (viewStyleCss.bodyColor) {
+        lines.push(`${scope} { color: ${viewStyleCss.bodyColor} !important; }`);
+      }
+    } else {
+      // No template — just handle divider toggling on top of Tailwind defaults
+      if (!sectionDivider) {
+        lines.push(`${scope} h2 { border-bottom-width: 0 !important; padding-bottom: 0 !important; }`);
+      }
     }
 
     // Impression box styles
@@ -132,7 +143,7 @@ export default function ReportView() {
         }
         ${scope} .rfw-impression-box h2 {
           color: #1d4ed8 !important;
-          border-bottom-width: 0 !important;
+          border-bottom: none !important;
           padding-bottom: 0 !important;
           margin-top: 0 !important;
         }
@@ -279,9 +290,15 @@ export default function ReportView() {
               <div id={`rfw-view-${reportId}`} className={[
                   "text-sm leading-relaxed",
                   "[&_h1]:text-xl [&_h1]:font-bold [&_h1]:mt-6 [&_h1]:mb-2",
-                  "[&_h2]:text-xs [&_h2]:font-bold [&_h2]:uppercase [&_h2]:tracking-widest",
-                  "[&_h2]:text-primary [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:pb-1 [&_h2]:border-b [&_h2]:border-primary/30",
-                  "[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-4 [&_h3]:mb-1",
+                  // When a template is active, let scoped CSS own h2/h3 appearance entirely
+                  ...(viewStyleCss ? [
+                    "[&_h2]:text-sm",
+                    "[&_h3]:text-sm",
+                  ] : [
+                    "[&_h2]:text-xs [&_h2]:font-bold [&_h2]:uppercase [&_h2]:tracking-widest",
+                    "[&_h2]:text-primary [&_h2]:mt-6 [&_h2]:mb-2 [&_h2]:pb-1 [&_h2]:border-b [&_h2]:border-primary/30",
+                    "[&_h3]:text-sm [&_h3]:font-semibold [&_h3]:mt-4 [&_h3]:mb-1",
+                  ]),
                   "[&_p]:my-1.5 [&_ul]:list-disc [&_ul]:pl-5 [&_ul]:my-2 [&_li]:my-0.5",
                   "[&_ol]:list-decimal [&_ol]:pl-5 [&_ol]:my-2",
                   "[&_strong]:font-semibold [&_em]:italic [&_u]:underline",
