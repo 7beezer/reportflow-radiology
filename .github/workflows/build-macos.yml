@@ -1,5 +1,8 @@
 name: Build macOS Installer
 
+permissions:
+  contents: write
+
 on:
   push:
     tags:
@@ -14,8 +17,6 @@ on:
 jobs:
   build-macos:
     runs-on: macos-latest
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout repository
@@ -66,12 +67,14 @@ jobs:
             echo "whisper-rs-sys already sets GGML_NATIVE"
           fi
 
-      - name: Build Tauri app (universal binary)
+      - name: Build Tauri app (release)
+        if: startsWith(github.ref, 'refs/tags/')
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: artifacts/reportflow
+          uploadWorkflowArtifacts: true
           tagName: app-v__VERSION__
           releaseName: 'ReportFlow v__VERSION__'
           releaseBody: |
@@ -89,4 +92,12 @@ jobs:
             > Right-click the app → **Open** → **Open** to proceed. This only happens once.
           releaseDraft: true
           prerelease: false
+          args: --target universal-apple-darwin
+
+      - name: Build Tauri app (manual)
+        if: github.event_name == 'workflow_dispatch'
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: artifacts/reportflow
+          uploadWorkflowArtifacts: true
           args: --target universal-apple-darwin

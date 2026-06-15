@@ -1,5 +1,11 @@
 name: Build Windows Installer
 
+# Required for tauri-action to create draft releases on tag pushes.
+# If this still fails, enable "Read and write permissions" under
+# Repo Settings → Actions → General → Workflow permissions.
+permissions:
+  contents: write
+
 on:
   push:
     tags:
@@ -14,8 +20,6 @@ on:
 jobs:
   build-windows:
     runs-on: windows-latest
-    permissions:
-      contents: write
 
     steps:
       - name: Checkout repository
@@ -62,12 +66,15 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build Tauri app
+      # Tag push (v*): build + attach installers to a draft GitHub Release.
+      - name: Build Tauri app (release)
+        if: startsWith(github.ref, 'refs/tags/')
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: artifacts/reportflow
+          uploadWorkflowArtifacts: true
           tagName: app-v__VERSION__
           releaseName: 'ReportFlow v__VERSION__'
           releaseBody: |
@@ -79,4 +86,13 @@ jobs:
             All transcription runs fully offline after that — no internet required.
           releaseDraft: true
           prerelease: false
+          args: --target x86_64-pc-windows-msvc
+
+      # Manual run: build only — installers appear under Actions → Artifacts.
+      - name: Build Tauri app (manual)
+        if: github.event_name == 'workflow_dispatch'
+        uses: tauri-apps/tauri-action@v0
+        with:
+          projectPath: artifacts/reportflow
+          uploadWorkflowArtifacts: true
           args: --target x86_64-pc-windows-msvc
