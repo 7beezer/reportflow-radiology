@@ -135,6 +135,7 @@ const S = StyleSheet.create({
     color: C.text,
     backgroundColor: "#ffffff",
     paddingHorizontal: PAGE_PAD,
+    paddingTop: PAGE_PAD,
     paddingBottom: 48,
   },
   headerImage: {
@@ -144,6 +145,7 @@ const S = StyleSheet.create({
     objectPosition: "center",
     marginLeft: -PAGE_PAD,
     marginRight: -PAGE_PAD,
+    marginTop: -PAGE_PAD,
   },
   headerBar: {
     paddingHorizontal: PAGE_PAD,
@@ -153,6 +155,7 @@ const S = StyleSheet.create({
     alignItems: "flex-start",
     marginLeft: -PAGE_PAD,
     marginRight: -PAGE_PAD,
+    marginTop: -PAGE_PAD,
   },
   headerTitle: { fontSize: 16, fontWeight: "bold", letterSpacing: 0.5 },
   headerSubtitle: { fontSize: 10, marginTop: 2 },
