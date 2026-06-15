@@ -123,7 +123,6 @@ Rules:
                         // still rate-limited, keep trying
                     }
                     Err(e) => {
-                        all_rate_limited = false;
                         return Err(format!("AI error: {}", e));
                     }
                 }
