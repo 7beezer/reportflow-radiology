@@ -82,8 +82,8 @@ fn migrate(conn: &Connection) -> Result<()> {
 
 // V2 blocks JSON builder — no subsections, includes bodyStyle/sectionDivider/impressionBox
 fn v2_blocks(sections: &[(&str, bool)]) -> String {
-    let section_style = r#"{"bold":true,"underline":false,"italic":false,"allCaps":false,"color":"#111827","fontFamily":""}"#;
-    let sub_style = r#"{"bold":false,"underline":false,"italic":false,"allCaps":false,"color":"#374151","fontFamily":""}"#;
+    let section_style = r##"{"bold":true,"underline":false,"italic":false,"allCaps":false,"color":"#111827","fontFamily":""}"##;
+    let sub_style = r##"{"bold":false,"underline":false,"italic":false,"allCaps":false,"color":"#374151","fontFamily":""}"##;
     let body_style = r#"{"fontFamily":"","color":""}"#;
 
     let sections_json: Vec<String> = sections
