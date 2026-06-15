@@ -546,6 +546,14 @@ function TemplateEditor({ template, onSave, onCancel, isBusy }: {
               onChange={ss => set({ sectionStyle: ss })}
             />
 
+            {/* Body text style */}
+            <div className="border-t pt-4">
+              <BodyStylePicker
+                style={state.bodyStyle}
+                onChange={bs => set({ bodyStyle: bs })}
+              />
+            </div>
+
             {/* Dividers & Boxes */}
             <div className="border-t pt-4 space-y-3">
               <div className="flex items-center justify-between">
@@ -562,14 +570,6 @@ function TemplateEditor({ template, onSave, onCancel, isBusy }: {
                 </div>
                 <Toggle checked={state.impressionBox} onChange={v => set({ impressionBox: v })} />
               </div>
-            </div>
-
-            {/* Body text style */}
-            <div className="border-t pt-4">
-              <BodyStylePicker
-                style={state.bodyStyle}
-                onChange={bs => set({ bodyStyle: bs })}
-              />
             </div>
           </div>
 

@@ -361,7 +361,9 @@ function formatDate(dateStr: string): string {
 
 interface TemplateStyleOverrides {
   h2Color?: string; h2Bold?: boolean; h2Italic?: boolean; h2Underline?: boolean; h2AllCaps?: boolean;
+  h2FontFamily?: string;
   h3Color?: string; h3Bold?: boolean; h3Italic?: boolean; h3Underline?: boolean; h3AllCaps?: boolean;
+  h3FontFamily?: string;
   sectionDivider?: boolean;
   impressionBox?: boolean;
   bodyFontFamily?: string;
@@ -399,11 +401,13 @@ function parseTemplateOverrides(blocks: string): TemplateStyleOverrides | null {
       h2Italic: Boolean(s2.italic),
       h2Underline: Boolean(s2.underline),
       h2AllCaps: Boolean(s2.allCaps),
+      h2FontFamily: (s2.fontFamily as string) || undefined,
       h3Color: s3.color ? String(s3.color) : undefined,
       h3Bold: Boolean(s3.bold),
       h3Italic: Boolean(s3.italic),
       h3Underline: Boolean(s3.underline),
       h3AllCaps: Boolean(s3.allCaps),
+      h3FontFamily: (s3.fontFamily as string) || undefined,
       sectionDivider: p.sectionDivider !== false,
       impressionBox: p.impressionBox !== false,
       bodyFontFamily: (body.fontFamily as string) || undefined,
@@ -432,43 +436,55 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
   const showDivider = templateOverrides ? templateOverrides.sectionDivider !== false : true;
   const showImpressionBox = templateOverrides ? templateOverrides.impressionBox !== false : true;
 
-  // Body text styles — use only built-in PDF fonts to avoid blank-PDF from failed font downloads
-  const bodyFont = templateOverrides?.bodyFontFamily ? cssFamilyToPdf(templateOverrides.bodyFontFamily) : undefined;
-  const bodyColor = templateOverrides?.bodyColor || undefined;
+  // Map CSS font-family strings to built-in PDF fonts (explicit on every text style
+  // to prevent any cross-element bleed in @react-pdf/renderer's layout engine)
+  const h2Font = templateOverrides?.h2FontFamily
+    ? (cssFamilyToPdf(templateOverrides.h2FontFamily) ?? "Helvetica")
+    : "Helvetica";
+  const h3Font = templateOverrides?.h3FontFamily
+    ? (cssFamilyToPdf(templateOverrides.h3FontFamily) ?? "Helvetica")
+    : "Helvetica";
+  const bodyFont = templateOverrides?.bodyFontFamily
+    ? (cssFamilyToPdf(templateOverrides.bodyFontFamily) ?? "Helvetica")
+    : "Helvetica";
+  const bodyColor = templateOverrides?.bodyColor || C.text;
 
+  // Every text style has an explicit fontFamily so nothing inherits from siblings
   const bodyTextStyle = {
     ...S.sectionText,
-    ...(bodyFont ? { fontFamily: bodyFont } : {}),
-    ...(bodyColor ? { color: bodyColor } : {}),
+    fontFamily: bodyFont,
+    color: bodyColor,
   } as typeof S.sectionText;
 
   const bulletStyle = {
     ...S.bullet,
-    ...(bodyFont ? { fontFamily: bodyFont } : {}),
-    ...(bodyColor ? { color: bodyColor } : {}),
+    fontFamily: bodyFont,
+    color: bodyColor,
   } as typeof S.bullet;
 
   const bulletTextStyle = {
     ...S.bulletText,
-    ...(bodyFont ? { fontFamily: bodyFont } : {}),
-    ...(bodyColor ? { color: bodyColor } : {}),
+    fontFamily: bodyFont,
+    color: bodyColor,
   } as typeof S.bulletText;
 
-  // Section title style
+  // Section heading (h2) — uses heading font, not body font
   const sectionTitleStyle = {
     ...S.sectionTitle,
+    fontFamily: h2Font,
     color: templateOverrides?.h2Color || C.sectionTitle,
     fontWeight: (templateOverrides?.h2Bold !== false ? "bold" : "normal") as "bold" | "normal",
     fontStyle: (templateOverrides?.h2Italic ? "italic" : "normal") as "italic" | "normal",
     textDecoration: templateOverrides?.h2Underline ? "underline" : "none",
     textTransform: (templateOverrides?.h2AllCaps !== false ? "uppercase" : "none") as "uppercase" | "none",
     borderBottomColor: templateOverrides?.h2Color || C.sectionTitle,
-    // Remove divider line when sectionDivider=false
     ...(showDivider ? {} : { borderBottomWidth: 0, paddingBottom: 0 }),
   } as typeof S.sectionTitle;
 
+  // Sub-heading (h3)
   const subTitleStyle = {
     ...S.subTitle,
+    fontFamily: h3Font,
     color: templateOverrides?.h3Color || C.subheading,
     fontWeight: (templateOverrides?.h3Bold ? "bold" : "normal") as "bold" | "normal",
     fontStyle: (templateOverrides?.h3Italic ? "italic" : "normal") as "italic" | "normal",

@@ -108,7 +108,15 @@ function DictationBar({ isListening, isProcessingChunk, interimText, isWhisper }
 
 // ── Template style helper ─────────────────────────────────────────────────────
 
-function parseTemplateStyleCss(blocks: string): { h2: string; h3: string; sectionDivider: boolean } | null {
+interface WorkspaceStyleCss {
+  h2: string;
+  h3: string;
+  sectionDivider: boolean;
+  bodyFontFamily: string;
+  bodyColor: string;
+}
+
+function parseTemplateStyleCss(blocks: string): WorkspaceStyleCss | null {
   try {
     const p = JSON.parse(blocks) as Record<string, unknown>;
     if (p?.version !== 2) return null;
@@ -127,10 +135,13 @@ function parseTemplateStyleCss(blocks: string): { h2: string; h3: string; sectio
     if (!sectionDivider) {
       h2Css += (h2Css ? "; " : "") + "border-bottom: none !important; padding-bottom: 0 !important";
     }
+    const bodyStyle = (p.bodyStyle as Record<string, unknown>) || {};
     return {
       h2: h2Css,
       h3: toCss((p.subsectionStyle as Record<string, unknown>) || {}),
       sectionDivider,
+      bodyFontFamily: (bodyStyle.fontFamily as string) || "",
+      bodyColor: (bodyStyle.color as string) || "",
     };
   } catch { return null; }
 }
@@ -715,6 +726,7 @@ export default function Workspace() {
                     <style>{`
                       #rfw-ed-${reportId} .ProseMirror h2 { ${templateStyleCss.h2} }
                       #rfw-ed-${reportId} .ProseMirror h3 { ${templateStyleCss.h3} }
+                      ${templateStyleCss.bodyFontFamily ? `#rfw-ed-${reportId} .ProseMirror p, #rfw-ed-${reportId} .ProseMirror li { font-family: ${templateStyleCss.bodyFontFamily} !important; ${templateStyleCss.bodyColor ? `color: ${templateStyleCss.bodyColor} !important;` : ""} }` : (templateStyleCss.bodyColor ? `#rfw-ed-${reportId} .ProseMirror p, #rfw-ed-${reportId} .ProseMirror li { color: ${templateStyleCss.bodyColor} !important; }` : "")}
                     `}</style>
                   )}
                   <div id={`rfw-ed-${reportId}`}>

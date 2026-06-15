@@ -18,7 +18,7 @@ A professional, enterprise-grade radiology dictation and reporting application. 
 - Requires local machine with Rust 1.88+ and Tauri CLI v2
 - `cd artifacts/reportflow && cargo tauri dev` — run Tauri desktop app (SQLite, local whisper)
 - `cd artifacts/reportflow && cargo tauri build` — build distributable binary
-- Whisper model (~142 MB) auto-downloads to `~/.reportflow/models/ggml-base.en.bin` on first use
+- Whisper model (~244 MB) auto-downloads to `~/.reportflow/models/ggml-small.en.bin` on first use
 
 ## Stack
 
