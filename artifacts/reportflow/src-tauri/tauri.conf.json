@@ -20,7 +20,11 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self' blob: data: media:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: asset: http://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost",
+      "assetProtocol": {
+        "enable": true,
+        "scope": ["$RESOURCE/**", "$APPDATA/**", "$HOME/.reportflow/**"]
+      }
     }
   },
   "bundle": {
@@ -34,9 +38,7 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "infoPlist": {
-        "NSMicrophoneUsageDescription": "ReportFlow uses your microphone for offline voice dictation via Whisper. Audio is processed entirely on your device and never sent anywhere."
-      }
+      "infoPlist": "Info.plist"
     }
   }
 }

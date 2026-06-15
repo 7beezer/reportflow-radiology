@@ -7,11 +7,19 @@
  * doesn't need to know which mode it's running in.
  */
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-declare global { interface Window { __TAURI__?: unknown } }
+declare global {
+  interface Window {
+    /** Tauri v1 / withGlobalTauri */
+    __TAURI__?: unknown;
+    /** Tauri v2 runtime bridge */
+    __TAURI_INTERNALS__?: unknown;
+  }
+}
 
+/** True when running inside the Tauri desktop shell (Windows, macOS, Linux). */
 export const isTauri = () =>
-  typeof window !== "undefined" && "__TAURI__" in window;
+  typeof window !== "undefined" &&
+  ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
 
 // Lazy-load Tauri invoke to avoid crashing in browsers
 async function invoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {

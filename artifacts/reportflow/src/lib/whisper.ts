@@ -1,8 +1,8 @@
 /**
  * Whisper audio capture + transcription utilities.
  *
- * Desktop (Tauri): captures mic in 4-second rolling chunks → PCM f32 16 kHz
- *   mono → whisper.cpp inference → transcript delivered chunk-by-chunk in
+ * Desktop (Tauri): captures mic PCM via Web Audio API → 16 kHz mono f32
+ *   → whisper.cpp inference → transcript delivered chunk-by-chunk in
  *   real time via callbacks.
  * Web fallback:    uses Web Speech API (Chrome/Edge only) with interim results.
  */
@@ -42,134 +42,158 @@ declare global {
 export type TranscriptCallback = (text: string, isFinal: boolean) => void;
 export type ErrorCallback = (msg: string) => void;
 
-// ── Resample audio to 16 kHz mono Float32 for whisper ───────────────────────
+// ── PCM helpers ─────────────────────────────────────────────────────────────
 
-async function resampleTo16kHzMono(blob: Blob): Promise<Float32Array> {
-  const arrayBuffer = await blob.arrayBuffer();
-  const audioCtx = new AudioContext();
-  const decoded = await audioCtx.decodeAudioData(arrayBuffer);
-  audioCtx.close();
+function mergeFloat32(chunks: Float32Array[]): Float32Array {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+  const merged = new Float32Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return merged;
+}
 
-  const targetSampleRate = 16000;
-  const numFrames = Math.ceil(
-    (decoded.length / decoded.sampleRate) * targetSampleRate
-  );
-
-  const offlineCtx = new OfflineAudioContext(1, numFrames, targetSampleRate);
-  const source = offlineCtx.createBufferSource();
-  source.buffer = decoded;
-  source.connect(offlineCtx.destination);
-  source.start(0);
-  const rendered = await offlineCtx.startRendering();
-  return rendered.getChannelData(0);
+function resampleFloat32(
+  input: Float32Array,
+  fromRate: number,
+  toRate: number
+): Float32Array {
+  if (fromRate === toRate) return input;
+  const outLen = Math.ceil((input.length / fromRate) * toRate);
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const srcIdx = (i * fromRate) / toRate;
+    const i0 = Math.floor(srcIdx);
+    const i1 = Math.min(i0 + 1, input.length - 1);
+    const t = srcIdx - i0;
+    out[i] = input[i0]! * (1 - t) + input[i1]! * t;
+  }
+  return out;
 }
 
 // ── WhisperRecorder: chunked real-time transcription via Tauri ───────────────
 //
-// Audio is sliced into 4-second windows. Each window is resampled and sent
-// to whisper.cpp. Transcripts arrive via `onChunk` callback while recording
-// is still active — text appears in the UI in near-real time.
+// Uses ScriptProcessorNode for cross-platform PCM capture (WebView2 + WKWebView).
+// MediaRecorder + blob decode is unreliable on macOS where only audio/mp4 is
+// available and fragments cannot be concatenated for decodeAudioData.
 
 export interface WhisperCallbacks {
   /** Called with the transcript of each processed chunk */
   onChunk: (text: string) => void;
   /** Called when a chunk starts or finishes processing */
   onProcessing: (active: boolean) => void;
+  /** Called on per-chunk failures; fatal after MAX_CONSECUTIVE_ERRORS */
+  onError?: (msg: string) => void;
 }
 
-const CHUNK_INTERVAL_MS = 4000; // process every 4 seconds
-const MIN_SAMPLES = 3200;       // ~0.2 s at 16 kHz — skip silent/tiny chunks
+const CHUNK_INTERVAL_MS = 4000;
+const MIN_SAMPLES = 3200; // ~0.2 s at 16 kHz
+const MAX_CONSECUTIVE_ERRORS = 3;
 
 export class WhisperRecorder {
-  private mediaRecorder: MediaRecorder | null = null;
-  private pendingChunks: Blob[] = [];
-  private recordedMimeType = "audio/webm";
+  private audioCtx: AudioContext | null = null;
+  private processor: ScriptProcessorNode | null = null;
+  private source: MediaStreamAudioSourceNode | null = null;
+  private silentGain: GainNode | null = null;
+  private pcmChunks: Float32Array[] = [];
+  private sampleRate = 48000;
   private stream: MediaStream | null = null;
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private callbacks: WhisperCallbacks | null = null;
   private stopped = false;
+  private consecutiveErrors = 0;
 
   async start(callbacks: WhisperCallbacks): Promise<void> {
     this.callbacks = callbacks;
     this.stopped = false;
-    this.pendingChunks = [];
+    this.pcmChunks = [];
+    this.consecutiveErrors = 0;
 
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    // Prefer webm/opus (Chromium/WebView2/Linux), fall back to mp4 (macOS WKWebView),
-    // then empty string so the browser picks its own native default.
-    const mimeType =
-      MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" :
-      MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" :
-      MediaRecorder.isTypeSupported("audio/mp4") ? "audio/mp4" :
-      "";
-    this.recordedMimeType = mimeType || "audio/webm";
-    this.mediaRecorder = new MediaRecorder(this.stream, mimeType ? { mimeType } : undefined);
-    this.mediaRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) this.pendingChunks.push(e.data);
-    };
-    this.mediaRecorder.start(200);
+    this.audioCtx = new AudioContext();
+    this.sampleRate = this.audioCtx.sampleRate;
 
-    // Flush a chunk every CHUNK_INTERVAL_MS
+    this.source = this.audioCtx.createMediaStreamSource(this.stream);
+    this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
+    this.processor.onaudioprocess = (ev) => {
+      if (this.stopped) return;
+      this.pcmChunks.push(new Float32Array(ev.inputBuffer.getChannelData(0)));
+    };
+
+    // Route through zero-gain node so onaudioprocess fires without speaker output
+    this.silentGain = this.audioCtx.createGain();
+    this.silentGain.gain.value = 0;
+    this.source.connect(this.processor);
+    this.processor.connect(this.silentGain);
+    this.silentGain.connect(this.audioCtx.destination);
+
     this.intervalId = setInterval(() => void this.flushChunk(), CHUNK_INTERVAL_MS);
   }
 
-  /** Pull pending audio blobs, resample, run whisper, fire onChunk. */
   private async flushChunk(): Promise<void> {
-    if (!this.pendingChunks.length || !this.callbacks) return;
-    const blobs = this.pendingChunks.splice(0); // take all, clear
+    if (!this.pcmChunks.length || !this.callbacks) return;
+    const raw = mergeFloat32(this.pcmChunks.splice(0));
     this.callbacks.onProcessing(true);
     try {
-      const blob = new Blob(blobs, { type: this.recordedMimeType });
-      const pcm = await resampleTo16kHzMono(blob);
-      if (pcm.length < MIN_SAMPLES) return; // too short / silent
+      const pcm = resampleFloat32(raw, this.sampleRate, 16000);
+      if (pcm.length < MIN_SAMPLES) return;
       const text = await transcribeAudio(Array.from(pcm), "en");
+      this.consecutiveErrors = 0;
       if (text.trim()) {
         this.callbacks.onChunk(text.trim());
       }
-    } catch {
-      // suppress per-chunk errors — don't crash the whole session
+    } catch (err) {
+      this.consecutiveErrors += 1;
+      const msg = err instanceof Error ? err.message : "Transcription failed";
+      this.callbacks.onError?.(msg);
+      if (this.consecutiveErrors >= MAX_CONSECUTIVE_ERRORS) {
+        this.callbacks.onError?.(`Dictation stopped after repeated errors: ${msg}`);
+        await this.stop();
+      }
     } finally {
       if (!this.stopped) this.callbacks?.onProcessing(false);
     }
   }
 
-  /** Stop recording, flush any remaining audio, then resolve. */
   async stop(): Promise<void> {
     this.stopped = true;
     if (this.intervalId) {
       clearInterval(this.intervalId);
       this.intervalId = null;
     }
-    if (!this.mediaRecorder || !this.stream) return;
 
-    return new Promise<void>((resolve, reject) => {
-      this.mediaRecorder!.onstop = async () => {
-        try {
-          // Final flush for any audio buffered after the last interval
-          if (this.pendingChunks.length > 0) {
-            await this.flushChunk();
-          }
-          resolve();
-        } catch (err) {
-          reject(err);
-        } finally {
-          this.stream?.getTracks().forEach((t) => t.stop());
-          this.stream = null;
-          this.callbacks?.onProcessing(false);
-        }
-      };
-      this.mediaRecorder!.stop();
-    });
+    try {
+      if (this.pcmChunks.length > 0) {
+        await this.flushChunk();
+      }
+    } catch {
+      // final flush errors are non-fatal on stop
+    }
+
+    this.processor?.disconnect();
+    this.source?.disconnect();
+    this.silentGain?.disconnect();
+    this.stream?.getTracks().forEach((t) => t.stop());
+    if (this.audioCtx && this.audioCtx.state !== "closed") {
+      await this.audioCtx.close();
+    }
+
+    this.processor = null;
+    this.source = null;
+    this.silentGain = null;
+    this.stream = null;
+    this.audioCtx = null;
+    this.callbacks?.onProcessing(false);
   }
 
   isRecording(): boolean {
-    return this.mediaRecorder?.state === "recording";
+    return !this.stopped && this.audioCtx !== null;
   }
 }
 
 // ── WebSpeechRecorder: Web Speech API (browser/web mode) ─────────────────────
-// Delivers both interim (isFinal=false) and final (isFinal=true) results so
-// the UI can show live partial text while the user speaks.
 
 export class WebSpeechRecorder {
   private recognition: SpeechRecognitionInstance | null = null;

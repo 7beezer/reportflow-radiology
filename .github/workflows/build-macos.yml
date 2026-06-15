@@ -46,6 +46,27 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      # whisper-rs compiles whisper.cpp via CMake. Ensure cmake is present and
+      # disable GGML_NATIVE on Apple Silicon CI — native CPU detection can emit
+      # ARM intrinsics (i8mm) that fail under the cross-target flags cmake uses.
+      - name: Prepare whisper-rs for macOS CI
+        working-directory: artifacts/reportflow/src-tauri
+        run: |
+          brew install cmake
+          cargo fetch
+          WHISPER_SYS=$(find "$HOME/.cargo/registry/src" -path '*/whisper-rs-sys-*/build.rs' 2>/dev/null | head -1)
+          if [ -z "$WHISPER_SYS" ]; then
+            echo "whisper-rs-sys build.rs not found after cargo fetch" >&2
+            exit 1
+          fi
+          if ! grep -q 'GGML_NATIVE' "$WHISPER_SYS"; then
+            sed -i '' 's/\.define("WHISPER_BUILD_EXAMPLES", "OFF")/\.define("WHISPER_BUILD_EXAMPLES", "OFF")\
+        .define("GGML_NATIVE", "OFF")/' "$WHISPER_SYS"
+            echo "Patched $WHISPER_SYS (GGML_NATIVE=OFF)"
+          else
+            echo "whisper-rs-sys already sets GGML_NATIVE"
+          fi
+
       - name: Build Tauri app (universal binary)
         uses: tauri-apps/tauri-action@v0
         env:

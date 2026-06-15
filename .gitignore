@@ -50,6 +50,7 @@ Thumbs.db
 
 # Rust / Tauri
 artifacts/reportflow/src-tauri/target/
+artifacts/reportflow/src-tauri/gen/
 
 # Vite build output
 artifacts/reportflow/dist/

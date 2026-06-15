@@ -99,12 +99,28 @@ pub async fn download_whisper_model(app: tauri::AppHandle) -> Result<String, Str
         DownloadProgress { downloaded, total: downloaded, percent: 100.0 },
     );
 
+    // Windows also needs the whisper-cli.exe runtime (separate from the GGML model)
+    #[cfg(windows)]
+    {
+        ensure_whisper_binary().await?;
+    }
+
     Ok(path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
 pub fn whisper_model_ready() -> bool {
-    model_path().exists()
+    if !model_path().exists() {
+        return false;
+    }
+    #[cfg(windows)]
+    {
+        return whisper_cli_path().exists();
+    }
+    #[cfg(not(windows))]
+    {
+        true
+    }
 }
 
 // ── Non-Windows: whisper-rs direct inference ──────────────────────────────────
@@ -164,7 +180,7 @@ pub async fn transcribe_audio(
 
 #[cfg(windows)]
 const WHISPER_BIN_URL: &str =
-    "https://github.com/ggerganov/whisper.cpp/releases/download/v1.7.5/whisper-bin-x64.zip";
+    "https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.6/whisper-bin-x64.zip";
 
 #[cfg(windows)]
 fn bin_dir() -> PathBuf {

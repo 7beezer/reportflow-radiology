@@ -21,6 +21,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { useEditor, EditorContent, Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
+import Underline from "@tiptap/extension-underline";
 
 // ── Toolbar ───────────────────────────────────────────────────────────────────
 
@@ -217,6 +218,7 @@ export default function Workspace() {
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
+      Underline,
     ],
     content: "",
     editorProps: {
@@ -348,6 +350,14 @@ export default function Workspace() {
           await rec.start({
             onChunk: (text) => { appendTranscript(text); setInterimText(""); },
             onProcessing: (active) => { setIsProcessingChunk(active); if (active) setInterimText(""); },
+            onError: (msg) => {
+              toast.error(msg);
+              if (msg.startsWith("Dictation stopped")) {
+                setIsListening(false);
+                setInterimText("");
+                whisperRecRef.current = null;
+              }
+            },
           });
           whisperRecRef.current = rec;
           setIsListening(true);
