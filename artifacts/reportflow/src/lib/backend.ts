@@ -27,6 +27,13 @@ async function apiFetch<T>(input: RequestInfo, init?: RequestInit): Promise<T> {
   const r = await fetch(input, init);
   if (!r.ok) {
     const text = await r.text().catch(() => r.statusText);
+    // Try to extract a clean error message from JSON body like { "error": "..." }
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      if (typeof parsed.error === "string") throw new ApiError(r.status, parsed.error);
+    } catch (e) {
+      if (e instanceof ApiError) throw e;
+    }
     throw new ApiError(r.status, text);
   }
   return r.json() as Promise<T>;

@@ -6,17 +6,9 @@
 
 import React from "react";
 import {
-  Document, Font, Image, Page, StyleSheet, Text, View, pdf,
+  Document, Image, Page, StyleSheet, Text, View, pdf,
 } from "@react-pdf/renderer";
 import type { Report, Settings } from "./backend";
-
-Font.register({
-  family: "Georgia",
-  fonts: [
-    { src: "https://fonts.gstatic.com/s/librebaskerville/v14/kmKnZrc3Hgbbcjq75U4uslyuy4kn0qNZaxM.woff2", fontWeight: "normal" },
-    { src: "https://fonts.gstatic.com/s/librebaskerville/v14/kmKiZrc3Hgbbcjq75U4uslyuy4kn0pNeYRI4CN2V.woff2", fontWeight: "bold" },
-  ],
-});
 
 // ── Header style themes ────────────────────────────────────────────────────────
 
@@ -298,6 +290,7 @@ function renderSectionBody(
 
   const rendered: React.ReactNode[] = [];
   let textBuffer: string[] = [];
+  let pendingH3: string | null = null;
 
   const flushBuffer = (key: string) => {
     if (textBuffer.length === 0) return;
@@ -306,18 +299,41 @@ function renderSectionBody(
       .split(/\n\n+/)
       .map(p => p.replace(/\n/g, " ").replace(/\s+/g, " ").trim())
       .filter(Boolean);
-    paragraphs.forEach((p, idx) => {
-      rendered.push(<Text key={`${key}-${idx}`} style={bodyTextStyle}>{p}</Text>);
-    });
+
+    if (pendingH3 !== null) {
+      // Keep h3 heading glued to its first paragraph to prevent orphaned headings
+      if (paragraphs.length > 0) {
+        rendered.push(
+          <View key={`h3group-${key}`} wrap={false}>
+            <Text style={subTitleStyle}>{pendingH3}</Text>
+            <Text style={bodyTextStyle}>{paragraphs[0]}</Text>
+          </View>
+        );
+        paragraphs.slice(1).forEach((p, idx) => {
+          rendered.push(<Text key={`${key}-extra-${idx}`} style={bodyTextStyle}>{p}</Text>);
+        });
+      } else {
+        rendered.push(<Text key={`h3only-${key}`} style={subTitleStyle}>{pendingH3}</Text>);
+      }
+      pendingH3 = null;
+    } else {
+      paragraphs.forEach((p, idx) => {
+        rendered.push(<Text key={`${key}-${idx}`} style={bodyTextStyle}>{p}</Text>);
+      });
+    }
     textBuffer = [];
   };
 
   nodes.forEach((n, i) => {
     if (n.type === "h3") {
       flushBuffer(`buf-${i}`);
-      rendered.push(<Text key={i} style={subTitleStyle}>{n.content}</Text>);
+      pendingH3 = n.content;
     } else if (n.type === "li") {
       flushBuffer(`buf-${i}`);
+      if (pendingH3 !== null) {
+        rendered.push(<Text key={`h3only-${i}`} style={subTitleStyle}>{pendingH3}</Text>);
+        pendingH3 = null;
+      }
       rendered.push(
         <View key={i} style={S.bulletRow}>
           <Text style={bulletStyle}>•</Text>
@@ -329,6 +345,9 @@ function renderSectionBody(
     }
   });
   flushBuffer("buf-end");
+  if (pendingH3 !== null) {
+    rendered.push(<Text key="h3-trailing" style={subTitleStyle}>{pendingH3}</Text>);
+  }
 
   return <>{rendered}</>;
 }
@@ -349,12 +368,20 @@ interface TemplateStyleOverrides {
   bodyColor?: string;
 }
 
+/**
+ * Map a CSS font-family string to a built-in PDF font name.
+ * Only built-in fonts are safe — external font URL loading can fail silently
+ * and produce a blank PDF.
+ * Built-in PDF fonts: Helvetica, Times-Roman, Courier (and their Bold/Italic variants).
+ */
 function cssFamilyToPdf(css: string): string | undefined {
   if (!css) return undefined;
   const lower = css.toLowerCase();
-  if (lower.includes("georgia")) return "Georgia";
-  if (lower.includes("times")) return "Times-Roman";
-  if (lower.includes("courier")) return "Courier";
+  // Serif → Times-Roman (closest PDF built-in to Georgia/Times New Roman)
+  if (lower.includes("georgia") || lower.includes("times") || lower.includes("baskerville")) return "Times-Roman";
+  // Monospace → Courier
+  if (lower.includes("courier") || lower.includes("mono")) return "Courier";
+  // Sans-serif → Helvetica (default, so returning undefined is fine too)
   if (lower.includes("arial") || lower.includes("helvetica") || lower.includes("sans")) return "Helvetica";
   return undefined;
 }
@@ -405,7 +432,7 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
   const showDivider = templateOverrides ? templateOverrides.sectionDivider !== false : true;
   const showImpressionBox = templateOverrides ? templateOverrides.impressionBox !== false : true;
 
-  // Body text styles (apply font/color overrides)
+  // Body text styles — use only built-in PDF fonts to avoid blank-PDF from failed font downloads
   const bodyFont = templateOverrides?.bodyFontFamily ? cssFamilyToPdf(templateOverrides.bodyFontFamily) : undefined;
   const bodyColor = templateOverrides?.bodyColor || undefined;
 
@@ -436,7 +463,7 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
     textDecoration: templateOverrides?.h2Underline ? "underline" : "none",
     textTransform: (templateOverrides?.h2AllCaps !== false ? "uppercase" : "none") as "uppercase" | "none",
     borderBottomColor: templateOverrides?.h2Color || C.sectionTitle,
-    // Remove divider line if sectionDivider=false
+    // Remove divider line when sectionDivider=false
     ...(showDivider ? {} : { borderBottomWidth: 0, paddingBottom: 0 }),
   } as typeof S.sectionTitle;
 
@@ -449,10 +476,7 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
     textTransform: (templateOverrides?.h3AllCaps ? "uppercase" : "none") as "uppercase" | "none",
   } as typeof S.subTitle;
 
-  // Impression title style for the blue box
-  const impressionTitleStyle = showImpressionBox
-    ? S.impressionTitle
-    : sectionTitleStyle;
+  const impressionTitleStyle = showImpressionBox ? S.impressionTitle : sectionTitleStyle;
 
   const sections = report.structuredContent
     ? parseSections(report.structuredContent)
@@ -513,7 +537,9 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
           </View>
 
           {mainSections.map((sec) => (
-            <View key={sec.heading} style={S.section}>
+            // minPresenceAhead ensures the section heading + at least 3 lines of content
+            // don't get orphaned at the very bottom of a page
+            <View key={sec.heading} style={S.section} minPresenceAhead={72}>
               <Text style={sectionTitleStyle}>{sec.heading.toUpperCase()}</Text>
               {renderSectionBody(sec.nodes, subTitleStyle, bodyTextStyle, bulletStyle, bulletTextStyle)}
             </View>
@@ -521,14 +547,14 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
 
           {impressionSection && (
             showImpressionBox ? (
-              // Blue callout box — use minPresenceAhead to avoid orphaning without a hard break
-              <View style={[S.section, S.impressionBox]} minPresenceAhead={40}>
+              // minPresenceAhead of 140 keeps the entire impression box together on a page
+              // when there's insufficient space; it moves to the next page instead of splitting
+              <View style={[S.section, S.impressionBox]} minPresenceAhead={140}>
                 <Text style={impressionTitleStyle}>{impressionSection.heading.toUpperCase()}</Text>
                 {renderSectionBody(impressionSection.nodes, subTitleStyle, bodyTextStyle, bulletStyle, bulletTextStyle)}
               </View>
             ) : (
-              // Plain section — same as other sections
-              <View style={S.section}>
+              <View style={S.section} minPresenceAhead={72}>
                 <Text style={sectionTitleStyle}>{impressionSection.heading.toUpperCase()}</Text>
                 {renderSectionBody(impressionSection.nodes, subTitleStyle, bodyTextStyle, bulletStyle, bulletTextStyle)}
               </View>

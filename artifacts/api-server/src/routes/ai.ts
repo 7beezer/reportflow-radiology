@@ -128,10 +128,39 @@ Rules:
 
     const data = (await response.json()) as { choices: Array<{ message: { content: string } }> };
     const content = data.choices[0]?.message?.content;
-    if (!content) { res.json(generateFallbackStructure(rawDictation, report.modality, report.studyType)); return; }
+    if (!content) {
+      req.log.error("OpenRouter returned empty content");
+      res.status(502).json({ error: "AI returned an empty response. Please try again." });
+      return;
+    }
 
-    const jsonText = content.replace(/^```(?:json)?\s*/i, "").replace(/\s*```\s*$/, "").trim();
-    const structured = JSON.parse(jsonText) as { clinicalHistory: string; findings: string; impression: string; structuredContent: string };
+    // Strip markdown code fences (```json ... ```)
+    let jsonText = content
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```\s*$/, "")
+      .trim();
+
+    // If the model wrapped the JSON in extra text, extract the first JSON object
+    if (!jsonText.startsWith("{")) {
+      const match = jsonText.match(/\{[\s\S]*\}/);
+      if (match) jsonText = match[0];
+    }
+
+    let structured: { clinicalHistory: string; findings: string; impression: string; structuredContent: string };
+    try {
+      structured = JSON.parse(jsonText) as typeof structured;
+    } catch (parseErr) {
+      req.log.error({ parseErr, contentSnippet: content.slice(0, 300) }, "Failed to parse AI JSON response");
+      res.status(502).json({ error: "AI response was not valid JSON. Please try again — the model may be rate-limited." });
+      return;
+    }
+
+    // Validate required fields are present and non-empty strings
+    if (!structured.clinicalHistory && !structured.findings && !structured.impression) {
+      req.log.error({ structured }, "AI response missing all required fields");
+      res.status(502).json({ error: "AI returned an incomplete response. Please try again." });
+      return;
+    }
 
     // Ensure structuredContent is actually HTML — if plain text, rebuild it
     if (!structured.structuredContent?.includes("<h")) {
@@ -149,7 +178,7 @@ Rules:
     res.json(structured);
   } catch (err) {
     logger.error({ err }, "Error calling OpenRouter API");
-    res.json(generateFallbackStructure(rawDictation, report.modality, report.studyType));
+    res.status(502).json({ error: "Failed to reach AI service. Please try again." });
   }
 });
 

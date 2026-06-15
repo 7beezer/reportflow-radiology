@@ -108,10 +108,11 @@ function DictationBar({ isListening, isProcessingChunk, interimText, isWhisper }
 
 // ── Template style helper ─────────────────────────────────────────────────────
 
-function parseTemplateStyleCss(blocks: string): { h2: string; h3: string } | null {
+function parseTemplateStyleCss(blocks: string): { h2: string; h3: string; sectionDivider: boolean } | null {
   try {
     const p = JSON.parse(blocks) as Record<string, unknown>;
     if (p?.version !== 2) return null;
+    const sectionDivider = p.sectionDivider !== false;
     const toCss = (s: Record<string, unknown>) => {
       const rules: string[] = [];
       if (s.color) rules.push(`color: ${String(s.color)} !important`);
@@ -122,9 +123,14 @@ function parseTemplateStyleCss(blocks: string): { h2: string; h3: string } | nul
       if (s.fontFamily) rules.push(`font-family: ${String(s.fontFamily)} !important`);
       return rules.join("; ");
     };
+    let h2Css = toCss((p.sectionStyle as Record<string, unknown>) || {});
+    if (!sectionDivider) {
+      h2Css += (h2Css ? "; " : "") + "border-bottom: none !important; padding-bottom: 0 !important";
+    }
     return {
-      h2: toCss((p.sectionStyle as Record<string, unknown>) || {}),
+      h2: h2Css,
       h3: toCss((p.subsectionStyle as Record<string, unknown>) || {}),
+      sectionDivider,
     };
   } catch { return null; }
 }
@@ -391,7 +397,10 @@ export default function Workspace() {
       setIsStructured(true);
       queryClient.invalidateQueries({ queryKey: ["report", reportId] });
       toast.success("Report structured — review and edit as needed.");
-    } catch { toast.error("Failed to structure report. Please try again."); }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Failed to structure report. Please try again.";
+      toast.error(msg);
+    }
     finally { setIsStructuring(false); }
   };
 
