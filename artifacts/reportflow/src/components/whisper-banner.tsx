@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { isTauri, checkWhisperModelReady, downloadWhisperModel } from "@/lib/backend";
+import { isTauri, checkMedasrModelReady, downloadMedasrModel } from "@/lib/backend";
 import { Button } from "@/components/ui/button";
 import { Download, Mic, Loader2, X, CheckCircle2 } from "lucide-react";
 import { toast } from "sonner";
@@ -20,7 +20,7 @@ export function WhisperBanner() {
 
   useEffect(() => {
     if (!isTauri()) { setState("ready"); return; }
-    checkWhisperModelReady()
+    checkMedasrModelReady()
       .then((ready) => setState(ready ? "ready" : "not-ready"))
       .catch(() => setState("not-ready"));
     return () => { unlistenRef.current?.(); };
@@ -44,13 +44,13 @@ export function WhisperBanner() {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       unlistenRef.current?.();
-      unlistenRef.current = await listen<Progress>("whisper-download-progress", (ev) => {
+      unlistenRef.current = await listen<Progress>("medasr-download-progress", (ev) => {
         setProgress(ev.payload);
       });
     } catch { /* event API unavailable */ }
 
     try {
-      await downloadWhisperModel();
+      await downloadMedasrModel();
       unlistenRef.current?.(); unlistenRef.current = null;
       setState("done");
       toast.success("Voice engine ready — dictation is enabled.");
@@ -72,7 +72,7 @@ export function WhisperBanner() {
         <div className="flex-1 min-w-0">
           {state === "downloading"
             ? <span className="text-amber-800 dark:text-amber-200 font-medium">Setting up AI voice engine…</span>
-            : <span className="text-amber-800 dark:text-amber-200">Voice dictation needs a one-time setup (~244 MB)</span>}
+            : <span className="text-amber-800 dark:text-amber-200">Voice dictation needs a one-time setup</span>}
         </div>
         {state === "downloading" ? (
           <div className="shrink-0 text-xs text-amber-700 dark:text-amber-300 font-mono tabular-nums">

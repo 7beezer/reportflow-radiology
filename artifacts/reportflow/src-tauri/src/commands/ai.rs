@@ -98,7 +98,9 @@ Rules:
         return Ok(fallback);
     };
 
-    let client = reqwest::Client::new();
+    let client = state
+        .http_client
+        .get_or_init(|| reqwest::Client::new());
 
     let structured = try_structure_with_retries(
         &client,

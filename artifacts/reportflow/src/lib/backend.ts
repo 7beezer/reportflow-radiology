@@ -66,6 +66,20 @@ export interface Report {
   updatedAt: string;
 }
 
+/** Lightweight report for list views — omits heavy TEXT fields. */
+export interface ReportSummary {
+  id: number;
+  patientName: string;
+  patientId: string;
+  modality: string;
+  studyType: string;
+  studyDate: string;
+  status: string;
+  templateId?: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ReportStats {
   total: number;
   finalized: number;
@@ -90,6 +104,7 @@ export interface Settings {
   radiologistCredentials?: string | null;
   openrouterApiKey?: string | null;
   defaultModel?: string | null;
+  preferredInputDevice?: string | null;
 }
 
 export interface StructuredReport {
@@ -101,9 +116,9 @@ export interface StructuredReport {
 
 // ---------- Reports ----------
 
-export async function getReports(): Promise<Report[]> {
-  if (isTauri()) return invoke<Report[]>("get_reports");
-  return apiFetch<Report[]>("/api/reports");
+export async function getReports(): Promise<ReportSummary[]> {
+  if (isTauri()) return invoke<ReportSummary[]>("get_reports");
+  return apiFetch<ReportSummary[]>("/api/reports");
 }
 
 export async function getReport(id: number): Promise<Report> {
@@ -257,19 +272,24 @@ export async function updateSettings(data: Partial<Settings>): Promise<Settings>
 
 // ---------- Voice engine (Tauri-only; web falls back to Web Speech API) ----------
 
-export async function checkWhisperModelReady(): Promise<boolean> {
+export async function checkMedasrModelReady(): Promise<boolean> {
   if (!isTauri()) return false;
-  return invoke<boolean>("whisper_model_ready");
+  return invoke<boolean>("medasr_model_ready");
 }
 
-export async function downloadWhisperModel(): Promise<string> {
+export async function downloadMedasrModel(): Promise<string> {
   if (!isTauri()) throw new Error("Voice engine download requires the desktop app.");
-  return invoke<string>("download_whisper_model");
+  return invoke<string>("download_medasr_model");
 }
 
-export async function startDictation(): Promise<void> {
+export async function listInputDevices(): Promise<string[]> {
+  if (!isTauri()) return [];
+  return invoke<string[]>("list_input_devices");
+}
+
+export async function startDictation(deviceName?: string): Promise<void> {
   if (!isTauri()) throw new Error("Local dictation requires the desktop app.");
-  return invoke<void>("start_dictation");
+  return invoke<void>("start_dictation", { deviceName: deviceName ?? null });
 }
 
 export async function stopDictation(): Promise<void> {
@@ -281,3 +301,30 @@ export async function savePdfBytes(filename: string, bytes: number[]): Promise<b
   if (!isTauri()) throw new Error("PDF save requires the desktop app.");
   return invoke<boolean>("save_pdf_bytes", { filename, bytes });
 }
+
+// ---------- Settings images (header/signature stored on filesystem) ----------
+
+export async function saveSettingsImage(name: string, bytes: number[]): Promise<string> {
+  if (!isTauri()) throw new Error("Image storage requires the desktop app.");
+  return invoke<string>("save_settings_image", { name, bytes });
+}
+
+export async function loadSettingsImage(name: string): Promise<number[] | null> {
+  if (!isTauri()) return null;
+  const result = await invoke<number[] | null>("load_settings_image", { name });
+  return result;
+}
+
+export async function deleteSettingsImage(name: string): Promise<void> {
+  if (!isTauri()) return;
+  return invoke<void>("delete_settings_image", { name });
+}
+
+export async function getImagesDir(): Promise<string> {
+  if (!isTauri()) return "";
+  return invoke<string>("get_images_dir");
+}
+
+// Backwards compatibility aliases
+export const checkWhisperModelReady = checkMedasrModelReady;
+export const downloadWhisperModel = downloadMedasrModel;

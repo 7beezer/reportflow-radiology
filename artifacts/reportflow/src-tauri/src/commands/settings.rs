@@ -6,15 +6,10 @@ use tauri::State;
 #[tauri::command]
 pub fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    // Ensure the row exists so a fresh DB never returns "no rows"
-    db.execute(
-        "INSERT OR IGNORE INTO settings (id, default_model) VALUES (1, 'meta-llama/llama-3.3-70b-instruct:free')",
-        [],
-    )
-    .map_err(|e| e.to_string())?;
+    // The migration guarantees the settings row exists — just SELECT.
     db.query_row(
         "SELECT id, clinic_name, radiologist_name, radiologist_credentials,
-         openrouter_api_key, default_model FROM settings WHERE id = 1",
+         openrouter_api_key, default_model, preferred_input_device FROM settings WHERE id = 1",
         [],
         |row| {
             Ok(Settings {
@@ -24,6 +19,7 @@ pub fn get_settings(state: State<'_, AppState>) -> Result<Settings, String> {
                 radiologist_credentials: row.get(3)?,
                 openrouter_api_key: row.get(4)?,
                 default_model: row.get(5)?,
+                preferred_input_device: row.get(6)?,
             })
         },
     )
@@ -36,19 +32,14 @@ pub fn update_settings(
     state: State<'_, AppState>,
 ) -> Result<Settings, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    // Guarantee the settings row exists before updating
-    db.execute(
-        "INSERT OR IGNORE INTO settings (id, default_model) VALUES (1, 'meta-llama/llama-3.3-70b-instruct:free')",
-        [],
-    )
-    .map_err(|e| e.to_string())?;
     db.execute(
         "UPDATE settings SET
             clinic_name             = COALESCE(?1, clinic_name),
             radiologist_name        = COALESCE(?2, radiologist_name),
             radiologist_credentials = COALESCE(?3, radiologist_credentials),
             openrouter_api_key      = COALESCE(?4, openrouter_api_key),
-            default_model           = COALESCE(?5, default_model)
+            default_model           = COALESCE(?5, default_model),
+            preferred_input_device  = COALESCE(?6, preferred_input_device)
          WHERE id = 1",
         params![
             input.clinic_name,
@@ -56,6 +47,7 @@ pub fn update_settings(
             input.radiologist_credentials,
             input.openrouter_api_key,
             input.default_model,
+            input.preferred_input_device,
         ],
     )
     .map_err(|e| e.to_string())?;

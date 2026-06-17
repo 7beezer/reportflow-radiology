@@ -47,26 +47,6 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
-      # whisper-rs compiles whisper.cpp via CMake. Ensure cmake is present and
-      # disable GGML_NATIVE on Apple Silicon CI — native CPU detection can emit
-      # ARM intrinsics (i8mm) that fail under the cross-target flags cmake uses.
-      - name: Prepare whisper-rs for macOS CI
-        working-directory: artifacts/reportflow/src-tauri
-        run: |
-          brew install cmake
-          cargo fetch
-          WHISPER_SYS=$(find "$HOME/.cargo/registry/src" -path '*/whisper-rs-sys-*/build.rs' 2>/dev/null | head -1)
-          if [ -z "$WHISPER_SYS" ]; then
-            echo "whisper-rs-sys build.rs not found after cargo fetch" >&2
-            exit 1
-          fi
-          if ! grep -q 'GGML_NATIVE' "$WHISPER_SYS"; then
-            perl -i -pe 's/\.define\("WHISPER_BUILD_EXAMPLES", "OFF"\)/\.define("WHISPER_BUILD_EXAMPLES", "OFF")\n        .define("GGML_NATIVE", "OFF")/' "$WHISPER_SYS"
-            echo "Patched $WHISPER_SYS (GGML_NATIVE=OFF)"
-          else
-            echo "whisper-rs-sys already sets GGML_NATIVE"
-          fi
-
       - name: Build Tauri app (release)
         if: startsWith(github.ref, 'refs/tags/')
         uses: tauri-apps/tauri-action@v0
@@ -85,11 +65,17 @@ jobs:
             **Universal binary** — runs natively on Apple Silicon (M1/M2/M3/M4) and Intel Macs.
 
             **Voice dictation:** on first launch a setup dialog guides you through downloading
-            the Whisper speech model (~244 MB). All transcription runs fully offline after that —
+            the MedASR medical speech model (~400 MB). All transcription runs fully offline after that —
             no internet required during dictation.
 
             > **Gatekeeper note:** because the app is unsigned, macOS may block it on first open.
             > Right-click the app → **Open** → **Open** to proceed. This only happens once.
+
+            > **Clean uninstall:** to fully remove ReportFlow and its data, run these commands after dragging the app to Trash:
+            > ```
+            > rm -rf ~/Library/Application\ Support/com.reportflow.radiology
+            > rm -rf ~/.reportflow
+            > ```
           releaseDraft: true
           prerelease: false
           args: --target universal-apple-darwin

@@ -1,10 +1,10 @@
 mod commands;
 mod db;
 mod dictation;
+mod medasr;
 mod models;
-mod whisper;
 
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use rusqlite::Connection;
 
 use dictation::DictationHandle;
@@ -12,6 +12,7 @@ use dictation::DictationHandle;
 pub struct AppState {
     pub db: Mutex<Connection>,
     pub dictation: Mutex<Option<DictationHandle>>,
+    pub http_client: OnceLock<reqwest::Client>,
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -26,6 +27,7 @@ pub fn run() {
         .manage(AppState {
             db: Mutex::new(conn),
             dictation: Mutex::new(None),
+            http_client: OnceLock::new(),
         })
         .invoke_handler(tauri::generate_handler![
             // Reports
@@ -45,15 +47,21 @@ pub fn run() {
             // Settings
             commands::settings::get_settings,
             commands::settings::update_settings,
+            // Images (header/signature storage)
+            commands::images::save_settings_image,
+            commands::images::load_settings_image,
+            commands::images::delete_settings_image,
+            commands::images::get_images_dir,
             // AI
             commands::ai::structure_report,
             // Voice / dictation
-            commands::whisper_cmd::start_dictation,
-            commands::whisper_cmd::stop_dictation,
-            commands::whisper_cmd::transcribe_audio,
-            commands::whisper_cmd::download_whisper_model,
-            commands::whisper_cmd::whisper_model_ready,
-            commands::whisper_cmd::save_pdf_bytes,
+            commands::medasr_cmd::start_dictation,
+            commands::medasr_cmd::stop_dictation,
+            commands::medasr_cmd::transcribe_audio,
+            commands::medasr_cmd::download_medasr_model,
+            commands::medasr_cmd::medasr_model_ready,
+            commands::medasr_cmd::list_input_devices,
+            commands::medasr_cmd::save_pdf_bytes,
         ])
         .run(tauri::generate_context!())
         .expect("error while running ReportFlow");

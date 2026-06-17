@@ -2,6 +2,8 @@ pub struct TranscriptStabilizer {
     committed: String,
     tentative: String,
     last_decode: String,
+    /// Reusable buffer for full() to avoid allocation on every call.
+    full_buf: String,
 }
 
 impl TranscriptStabilizer {
@@ -10,13 +12,16 @@ impl TranscriptStabilizer {
             committed: String::new(),
             tentative: String::new(),
             last_decode: String::new(),
+            full_buf: String::new(),
         }
     }
 
+    #[allow(dead_code)]
     pub fn reset(&mut self) {
         self.committed.clear();
         self.tentative.clear();
         self.last_decode.clear();
+        self.full_buf.clear();
     }
 
     pub fn finalize_phrase(&mut self) {
@@ -33,12 +38,13 @@ impl TranscriptStabilizer {
             return StabilizerUpdate {
                 full: self.full(),
                 tentative: self.tentative.clone(),
-                changed: false,
             };
         }
 
+        // Find the longest common prefix of words between last and current decode.
+        // Use iterators to avoid Vec allocations.
         let prev_words: Vec<&str> = if self.last_decode.is_empty() {
-            vec![]
+            Vec::new()
         } else {
             self.last_decode.split_whitespace().collect()
         };
@@ -53,26 +59,49 @@ impl TranscriptStabilizer {
             }
         }
 
-        let stable_text = curr_words[..stable_len].join(" ");
-        let new_tentative = curr_words[stable_len..].join(" ");
-        let prev_full = self.full();
-
-        if !stable_text.is_empty() {
-            self.committed = join_text(&self.committed, &stable_text);
+        // Build stable text and tentative without intermediate joins
+        if stable_len > 0 {
+            // Append stable words to committed
+            for w in &curr_words[..stable_len] {
+                if self.committed.is_empty() {
+                    self.committed.push_str(w);
+                } else {
+                    self.committed.push(' ');
+                    self.committed.push_str(w);
+                }
+            }
         }
-        self.tentative = new_tentative;
+
+        // Build tentative from remaining words
+        self.tentative.clear();
+        for (i, w) in curr_words[stable_len..].iter().enumerate() {
+            if i > 0 {
+                self.tentative.push(' ');
+            }
+            self.tentative.push_str(w);
+        }
+
         self.last_decode = normalized.to_string();
 
-        let full = self.full();
         StabilizerUpdate {
-            full: full.clone(),
+            full: self.full(),
             tentative: self.tentative.clone(),
-            changed: full != prev_full,
         }
     }
 
-    pub fn full(&self) -> String {
-        join_text(&self.committed, &self.tentative)
+    pub fn full(&mut self) -> String {
+        self.full_buf.clear();
+        match (self.committed.is_empty(), self.tentative.is_empty()) {
+            (true, true) => {},
+            (true, false) => self.full_buf.push_str(&self.tentative),
+            (false, true) => self.full_buf.push_str(&self.committed),
+            (false, false) => {
+                self.full_buf.push_str(&self.committed);
+                self.full_buf.push(' ');
+                self.full_buf.push_str(&self.tentative);
+            }
+        }
+        self.full_buf.clone()
     }
 
     pub fn tentative(&self) -> &str {
@@ -83,7 +112,6 @@ impl TranscriptStabilizer {
 pub struct StabilizerUpdate {
     pub full: String,
     pub tentative: String,
-    pub changed: bool,
 }
 
 fn join_text(a: &str, b: &str) -> String {

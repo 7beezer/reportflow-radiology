@@ -1,11 +1,11 @@
 /**
- * Desktop dictation via Rust pipeline (cpal + whisper.cpp) and Web Speech API fallback.
+ * Desktop dictation via Rust pipeline (cpal + MedASR ONNX) and Web Speech API fallback.
  *
  * Tauri architecture (identical on macOS / Windows / Linux):
- *   cpal mic thread → ring buffer → VAD → whisper worker → stabilizer → events → UI
+ *   cpal mic thread → ring buffer → VAD → inference thread → stabilizer → events → UI
  */
 
-import { isTauri } from "./backend";
+import { isTauri, startDictation, stopDictation } from "./backend";
 
 // ── Web Speech API fallback (browser only) ───────────────────────────────────
 
@@ -40,7 +40,7 @@ declare global {
 export type TranscriptCallback = (text: string, isFinal: boolean) => void;
 export type ErrorCallback = (msg: string) => void;
 
-export interface WhisperCallbacks {
+export interface MedasrCallbacks {
   onTranscript: (full: string, tentative: string) => void;
   onProcessing: (active: boolean) => void;
   onError?: (msg: string) => void;
@@ -52,19 +52,14 @@ interface DictationUpdatePayload {
   processing: boolean;
 }
 
-async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(cmd, args);
-}
-
 /** Rust-native streaming dictation — same pipeline on all desktop OSes. */
-export class WhisperRecorder {
-  private callbacks: WhisperCallbacks | null = null;
+export class MedasrRecorder {
+  private callbacks: MedasrCallbacks | null = null;
   private unlistenUpdate: (() => void) | null = null;
   private unlistenError: (() => void) | null = null;
   private active = false;
 
-  async start(callbacks: WhisperCallbacks): Promise<void> {
+  async start(callbacks: MedasrCallbacks, deviceName?: string): Promise<void> {
     this.callbacks = callbacks;
     this.active = true;
 
@@ -88,17 +83,16 @@ export class WhisperRecorder {
       }
     });
 
-    await tauriInvoke("start_dictation");
+    await startDictation(deviceName);
   }
 
+  /** Non-blocking stop — sends stop signal and returns immediately. */
   async stop(): Promise<void> {
     if (!this.active) return;
     this.active = false;
-    try {
-      await tauriInvoke("stop_dictation");
-    } finally {
-      await this.cleanup();
-    }
+    // Fire-and-forget — don't await the thread join
+    stopDictation().catch(() => {});
+    await this.cleanup();
   }
 
   private async cleanup(): Promise<void> {
@@ -167,6 +161,11 @@ export class WebSpeechRecorder {
   }
 }
 
-export function canUseWhisper(): boolean {
+export function canUseMedasr(): boolean {
   return isTauri();
 }
+
+/** Backwards compatibility alias */
+export const canUseWhisper = canUseMedasr;
+export const WhisperRecorder = MedasrRecorder;
+export type WhisperCallbacks = MedasrCallbacks;

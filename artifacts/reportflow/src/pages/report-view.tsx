@@ -1,6 +1,6 @@
 import { useParams, Link } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { getReport, getSettings, getTemplates } from "@/lib/backend";
+import { getReport, getSettings, getTemplates, isTauri, loadSettingsImage } from "@/lib/backend";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
@@ -8,8 +8,9 @@ import { ArrowLeft, FileEdit, Loader2, FileText, Download } from "lucide-react";
 import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { downloadReportPDF, getHeaderStyle, HEADER_THEMES } from "@/lib/pdf-export";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { toast } from "sonner";
+import DOMPurify from "dompurify";
 
 // ── Template style parsing ─────────────────────────────────────────────────────
 
@@ -52,6 +53,8 @@ export default function ReportView() {
   const { id } = useParams<{ id: string }>();
   const reportId = parseInt(id!, 10);
   const [exporting, setExporting] = useState(false);
+  const [headerImage, setHeaderImage] = useState<string | undefined>(undefined);
+  const [signature, setSignature] = useState<string | undefined>(undefined);
 
   const { data: report, isLoading } = useQuery({
     queryKey: ["report", reportId],
@@ -69,8 +72,29 @@ export default function ReportView() {
     queryFn: getTemplates,
   });
 
-  const headerImage = localStorage.getItem("reportflow:headerImage") || undefined;
-  const signature = localStorage.getItem("reportflow:signature") || undefined;
+  // Load images from filesystem (Tauri) or localStorage (web)
+  useEffect(() => {
+    const loadImages = async () => {
+      if (isTauri()) {
+        try {
+          const headerBytes = await loadSettingsImage("headerImage");
+          if (headerBytes) {
+            const base64 = btoa(headerBytes.reduce((acc, b) => acc + String.fromCharCode(b), ""));
+            setHeaderImage(`data:image/png;base64,${base64}`);
+          }
+          const sigBytes = await loadSettingsImage("signature");
+          if (sigBytes) {
+            const base64 = btoa(sigBytes.reduce((acc, b) => acc + String.fromCharCode(b), ""));
+            setSignature(`data:image/png;base64,${base64}`);
+          }
+        } catch { /* images are optional */ }
+      } else {
+        setHeaderImage(localStorage.getItem("reportflow:headerImage") || undefined);
+        setSignature(localStorage.getItem("reportflow:signature") || undefined);
+      }
+    };
+    loadImages();
+  }, []);
   const headerStyle = getHeaderStyle();
   const theme = HEADER_THEMES[headerStyle];
 
@@ -305,7 +329,7 @@ export default function ReportView() {
                 ].join(" ")}
               >
                 {scopedCss && <style>{scopedCss}</style>}
-                <div dangerouslySetInnerHTML={{ __html: processedContent }} />
+                <div dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(processedContent) }} />
               </div>
             ) : (
               <>

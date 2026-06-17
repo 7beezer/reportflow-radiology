@@ -59,6 +59,7 @@ fn migrate(conn: &Connection) -> Result<()> {
     // Additive migrations for existing databases — silently ignored if column exists
     let _ = conn.execute_batch("ALTER TABLE reports ADD COLUMN template_id INTEGER;");
     let _ = conn.execute_batch("ALTER TABLE settings ADD COLUMN default_model TEXT DEFAULT 'meta-llama/llama-3.3-70b-instruct:free';");
+    let _ = conn.execute_batch("ALTER TABLE settings ADD COLUMN preferred_input_device TEXT;");
 
     // Always ensure the settings row exists (UPSERT-style)
     conn.execute(
@@ -108,11 +109,11 @@ fn v2_blocks(sections: &[(&str, bool)]) -> String {
 
 fn seed_templates(conn: &Connection) -> Result<()> {
     let templates: Vec<(&str, &str, &str, String)> = vec![
-        // ── CT ────────────────────────────────────────────────────────────────
+        // ── Standard radiology (covers CT, MRI, US, X-Ray, PET, Fluoroscopy) ──
         (
-            "CT Chest",
-            "CT",
-            "Routine CT chest examination",
+            "Radiology",
+            "General",
+            "Standard radiology report — Clinical History, Technique, Findings, Impression",
             v2_blocks(&[
                 ("Clinical History", true),
                 ("Technique", false),
@@ -120,168 +121,11 @@ fn seed_templates(conn: &Connection) -> Result<()> {
                 ("Impression", true),
             ]),
         ),
+        // ── Mammography (unique BI-RADS section) ──────────────────────────────
         (
-            "CT Abdomen & Pelvis",
-            "CT",
-            "CT abdomen and pelvis with/without contrast",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "CT Head",
-            "CT",
-            "Non-contrast CT head",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "CT General",
-            "CT",
-            "Generic CT report template",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        // ── MRI ───────────────────────────────────────────────────────────────
-        (
-            "MRI Brain",
-            "MRI",
-            "MRI brain with and without contrast",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "MRI Spine",
-            "MRI",
-            "MRI lumbar / cervical / thoracic spine",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "MRI Knee",
-            "MRI",
-            "MRI knee without contrast",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "MRI General",
-            "MRI",
-            "Generic MRI report template",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        // ── Ultrasound ────────────────────────────────────────────────────────
-        (
-            "US Abdomen",
-            "Ultrasound",
-            "Ultrasound abdomen",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "US Thyroid",
-            "Ultrasound",
-            "Ultrasound thyroid and neck",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "US OB First Trimester",
-            "Ultrasound",
-            "First trimester obstetric ultrasound",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "Ultrasound General",
-            "Ultrasound",
-            "Generic ultrasound report template",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        // ── X-Ray ─────────────────────────────────────────────────────────────
-        (
-            "CXR",
-            "X-Ray",
-            "Chest X-Ray PA and lateral",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "X-Ray Extremity",
-            "X-Ray",
-            "X-Ray of extremity",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "X-Ray General",
-            "X-Ray",
-            "Generic X-Ray report template",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        // ── Mammography ───────────────────────────────────────────────────────
-        (
-            "Mammogram",
             "Mammography",
-            "Digital mammogram screening/diagnostic",
+            "Mammography",
+            "Mammography report with BI-RADS Assessment",
             v2_blocks(&[
                 ("Clinical History", true),
                 ("Technique", false),
@@ -290,11 +134,11 @@ fn seed_templates(conn: &Connection) -> Result<()> {
                 ("Impression", true),
             ]),
         ),
-        // ── Nuclear Medicine ──────────────────────────────────────────────────
+        // ── Nuclear Medicine (Radiopharmaceutical instead of Technique) ────────
         (
-            "Nuclear Medicine Bone Scan",
             "Nuclear Medicine",
-            "Whole body bone scan",
+            "Nuclear Medicine",
+            "Nuclear medicine report — Clinical History, Radiopharmaceutical, Findings, Impression",
             v2_blocks(&[
                 ("Clinical History", true),
                 ("Radiopharmaceutical", false),
@@ -302,72 +146,13 @@ fn seed_templates(conn: &Connection) -> Result<()> {
                 ("Impression", true),
             ]),
         ),
+        // ── Minimal (no Technique/Radiopharmaceutical) ────────────────────────
         (
-            "Nuclear Medicine General",
-            "Nuclear Medicine",
-            "Generic nuclear medicine report template",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Radiopharmaceutical", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        // ── PET-CT ────────────────────────────────────────────────────────────
-        (
-            "PET-CT",
-            "PET-CT",
-            "FDG PET-CT for oncology",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        // ── PET ───────────────────────────────────────────────────────────────
-        (
-            "PET Brain",
-            "PET",
-            "FDG PET brain perfusion/metabolism",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        (
-            "PET General",
-            "PET",
-            "Generic PET report template",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        // ── Fluoroscopy ───────────────────────────────────────────────────────
-        (
-            "Fluoroscopy Study",
-            "Fluoroscopy",
-            "Fluoroscopic examination",
-            v2_blocks(&[
-                ("Clinical History", true),
-                ("Technique", false),
-                ("Findings", true),
-                ("Impression", true),
-            ]),
-        ),
-        // ── General ───────────────────────────────────────────────────────────
-        (
-            "General Report",
+            "Minimal",
             "General",
-            "General radiology report",
+            "Minimal report — Clinical History, Findings, Impression",
             v2_blocks(&[
                 ("Clinical History", true),
-                ("Technique", false),
                 ("Findings", true),
                 ("Impression", true),
             ]),

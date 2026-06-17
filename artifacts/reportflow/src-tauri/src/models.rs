@@ -20,6 +20,22 @@ pub struct Report {
     pub updated_at: String,
 }
 
+/// Lightweight report struct for list views — omits heavy TEXT fields.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ReportSummary {
+    pub id: i64,
+    pub patient_name: String,
+    pub patient_id: String,
+    pub modality: String,
+    pub study_type: String,
+    pub study_date: String,
+    pub status: String,
+    pub template_id: Option<i64>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateReportInput {
@@ -82,6 +98,7 @@ pub struct Settings {
     pub radiologist_credentials: Option<String>,
     pub openrouter_api_key: Option<String>,
     pub default_model: Option<String>,
+    pub preferred_input_device: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -92,6 +109,7 @@ pub struct UpdateSettingsInput {
     pub radiologist_credentials: Option<String>,
     pub openrouter_api_key: Option<String>,
     pub default_model: Option<String>,
+    pub preferred_input_device: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -116,11 +134,4 @@ pub struct ReportStats {
     pub total: i64,
     pub finalized: i64,
     pub draft: i64,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TranscribeInput {
-    pub pcm: Vec<f32>,
-    pub language: Option<String>,
 }

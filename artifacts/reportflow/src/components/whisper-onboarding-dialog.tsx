@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from "react";
-import { isTauri, checkWhisperModelReady, downloadWhisperModel } from "@/lib/backend";
+import { isTauri, checkMedasrModelReady, downloadMedasrModel } from "@/lib/backend";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,7 +12,7 @@ import { Mic, Download, CheckCircle2, Loader2, HardDrive, Zap, AlertTriangle } f
 
 /**
  * Persistent flag (localStorage):
- *   whisper-onboarding-complete — set after a successful download
+ *   medasr-onboarding-complete — set after a successful download
  *
  * Dialog logic on every Tauri launch:
  *   - Model present → no dialog
@@ -20,7 +20,7 @@ import { Mic, Download, CheckCircle2, Loader2, HardDrive, Zap, AlertTriangle } f
  *   - Model missing + COMPLETE flag set → model was deleted → re-show dialog (mandatory)
  */
 
-const COMPLETE_KEY = "whisper-onboarding-complete";
+const COMPLETE_KEY = "medasr-onboarding-complete";
 
 type Stage = "intro" | "downloading" | "done";
 
@@ -41,7 +41,7 @@ export function WhisperOnboardingDialog() {
   useEffect(() => {
     if (!isTauri()) return;
 
-    checkWhisperModelReady()
+    checkMedasrModelReady()
       .then((ready) => {
         if (ready) {
           localStorage.removeItem(COMPLETE_KEY);
@@ -67,13 +67,13 @@ export function WhisperOnboardingDialog() {
     try {
       const { listen } = await import("@tauri-apps/api/event");
       unlistenRef.current?.();
-      unlistenRef.current = await listen<Progress>("whisper-download-progress", (ev) => {
+      unlistenRef.current = await listen<Progress>("medasr-download-progress", (ev) => {
         setProgress(ev.payload);
       });
     } catch { /* event API unavailable */ }
 
     try {
-      await downloadWhisperModel();
+      await downloadMedasrModel();
       unlistenRef.current?.();
       unlistenRef.current = null;
       localStorage.setItem(COMPLETE_KEY, "1");
@@ -113,8 +113,8 @@ export function WhisperOnboardingDialog() {
               </DialogTitle>
               <DialogDescription className="text-center text-sm leading-relaxed mt-1">
                 {modelWasDeleted
-                  ? "The Whisper model file was removed from your system. Re-download it to restore offline voice dictation."
-                  : "ReportFlow uses a local AI voice engine (Whisper) to transcribe your dictation entirely on-device — no audio ever leaves your machine."
+                  ? "The MedASR model file was removed from your system. Re-download it to restore offline voice dictation."
+                  : "ReportFlow uses MedASR, a medical AI voice engine, to transcribe your dictation entirely on-device — no audio ever leaves your machine."
                 }
               </DialogDescription>
             </DialogHeader>
@@ -123,7 +123,7 @@ export function WhisperOnboardingDialog() {
               <div className="flex items-start gap-3 p-3 rounded-lg bg-muted/50">
                 <HardDrive className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
                 <div>
-                  <p className="text-sm font-medium">One-time download (~244 MB)</p>
+                  <p className="text-sm font-medium">One-time download (~1 GB)</p>
                   <p className="text-xs text-muted-foreground mt-0.5">Stored locally and never re-downloaded.</p>
                 </div>
               </div>
@@ -191,7 +191,7 @@ export function WhisperOnboardingDialog() {
               </div>
               <DialogTitle className="text-xl">Voice engine ready!</DialogTitle>
               <DialogDescription className="text-center text-sm mt-1">
-                Whisper is installed. Use the microphone button in the workspace to start dictating — transcription runs fully on-device.
+                MedASR is installed. Use the microphone button in the workspace to start dictating — transcription runs fully on-device.
               </DialogDescription>
             </DialogHeader>
 

@@ -1,12 +1,12 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { useParams, useLocation, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   getReport, updateReport, structureReport, finalizeReport, isTauri,
-  checkWhisperModelReady, downloadWhisperModel, getTemplates,
+  checkMedasrModelReady, downloadMedasrModel, getTemplates, getSettings,
 } from "@/lib/backend";
-import { WhisperRecorder, WebSpeechRecorder, canUseWhisper } from "@/lib/whisper";
-import { buildTemplateSkeletonHtml, parseTemplateSections } from "@/lib/template-utils";
+import { MedasrRecorder, WebSpeechRecorder, canUseMedasr } from "@/lib/whisper";
+import { buildTemplateSkeletonHtml } from "@/lib/template-utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Textarea } from "@/components/ui/textarea";
@@ -14,9 +14,8 @@ import { toast } from "sonner";
 import {
   Mic, MicOff, Sparkles, CheckCircle, ArrowLeft, Save, Loader2,
   RotateCcw, FileText, Bold, Italic, Underline as UnderlineIcon,
-  List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Type, LayoutTemplate, Eye, Clock, X,
+  List, ListOrdered, AlignLeft, AlignCenter, AlignRight, Clock, X,
 } from "lucide-react";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import { motion, AnimatePresence } from "framer-motion";
 import { useEditor, EditorContent, Editor } from "@tiptap/react";
@@ -24,9 +23,25 @@ import StarterKit from "@tiptap/starter-kit";
 import TextAlign from "@tiptap/extension-text-align";
 import Underline from "@tiptap/extension-underline";
 
+// ── Skeleton detection ────────────────────────────────────────────────────────
+
+/**
+ * Returns true if the HTML is only a template skeleton (headings + empty paragraphs).
+ * Existing reports created before the fix may have skeleton HTML in structured_content.
+ */
+function isSkeletonOnly(html: string | null | undefined): boolean {
+  if (!html) return false;
+  const stripped = html.replace(/<h[23][^>]*>.*?<\/h[23]>/gi, "")
+    .replace(/<\/?p>/gi, "")
+    .replace(/\s+/g, "")
+    .trim();
+  // If nothing remains after removing headings and empty <p> tags, it's a skeleton
+  return stripped.length === 0;
+}
+
 // ── Toolbar ───────────────────────────────────────────────────────────────────
 
-function TB({ onClick, active, title, children }: {
+const TB = React.memo(function TB({ onClick, active, title, children }: {
   onClick: () => void; active?: boolean; title: string; children: React.ReactNode;
 }) {
   return (
@@ -42,17 +57,22 @@ function TB({ onClick, active, title, children }: {
       {children}
     </button>
   );
-}
+});
 
 function Toolbar({ editor }: { editor: Editor | null }) {
-  // Re-render whenever the editor selection or content changes so active states update
+  // Re-render on selection/content changes, debounced to avoid re-rendering on every keystroke
   const [, forceUpdate] = useState(0);
+  const updateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (!editor) return;
-    const update = () => forceUpdate(n => n + 1);
+    const update = () => {
+      if (updateTimerRef.current) clearTimeout(updateTimerRef.current);
+      updateTimerRef.current = setTimeout(() => forceUpdate(n => n + 1), 100);
+    };
     editor.on("transaction", update);
     editor.on("selectionUpdate", update);
     return () => {
+      if (updateTimerRef.current) clearTimeout(updateTimerRef.current);
       editor.off("transaction", update);
       editor.off("selectionUpdate", update);
     };
@@ -76,37 +96,22 @@ function Toolbar({ editor }: { editor: Editor | null }) {
       <TB onClick={() => e.chain().focus().setTextAlign("left").run()} active={e.isActive({ textAlign: "left" })} title="Align left"><AlignLeft className="h-3.5 w-3.5" /></TB>
       <TB onClick={() => e.chain().focus().setTextAlign("center").run()} active={e.isActive({ textAlign: "center" })} title="Align center"><AlignCenter className="h-3.5 w-3.5" /></TB>
       <TB onClick={() => e.chain().focus().setTextAlign("right").run()} active={e.isActive({ textAlign: "right" })} title="Align right"><AlignRight className="h-3.5 w-3.5" /></TB>
-      <div className="w-px h-4 bg-border mx-1" />
-      <TB onClick={() => e.chain().focus().setParagraph().run()} active={e.isActive("paragraph")} title="Paragraph"><Type className="h-3.5 w-3.5" /></TB>
     </div>
   );
 }
 
 // ── Live dictation status bar ─────────────────────────────────────────────────
 
-function DictationBar({ isListening, isProcessingChunk, interimText, isWhisper }: {
-  isListening: boolean; isProcessingChunk: boolean; interimText: string; isWhisper: boolean;
-}) {
-  if (!isListening) return null;
+const DictationBar = React.memo(function DictationBar({ isRecording }: { isRecording: boolean }) {
+  if (!isRecording) return null;
   return (
-    <div className="px-4 py-2 border-b bg-red-50/60 dark:bg-red-950/20 border-red-200/60 dark:border-red-900/40 flex items-start gap-2.5 min-h-[2.25rem] shrink-0">
-      {isProcessingChunk ? (
-        <><Loader2 className="h-3.5 w-3.5 mt-0.5 shrink-0 animate-spin text-amber-500" />
-          <span className="text-xs text-amber-600 dark:text-amber-400 font-medium">Transcribing…</span></>
-      ) : interimText ? (
-        <><motion.span className="mt-1 shrink-0 w-2 h-2 rounded-full bg-red-500"
-          animate={{ scale: [1, 1.5, 1], opacity: [1, 0.5, 1] }} transition={{ duration: 0.9, repeat: Infinity }} />
-          <span className="text-xs text-muted-foreground italic leading-relaxed">{interimText}<span className="animate-pulse">▌</span></span></>
-      ) : (
-        <><motion.span className="mt-1 shrink-0 w-2 h-2 rounded-full bg-red-500"
-          animate={{ scale: [1, 1.5, 1], opacity: [1, 0.5, 1] }} transition={{ duration: 1.1, repeat: Infinity }} />
-          <span className="text-xs text-red-500 dark:text-red-400 font-medium">
-            {isWhisper ? "Listening — streaming transcription" : "Listening…"}
-          </span></>
-      )}
+    <div className="px-4 py-2 border-b bg-red-50/60 dark:bg-red-950/20 border-red-200/60 dark:border-red-900/40 flex items-center gap-2.5 min-h-[2.25rem] shrink-0">
+      <motion.span className="shrink-0 w-2 h-2 rounded-full bg-red-500"
+        animate={{ scale: [1, 1.5, 1], opacity: [1, 0.5, 1] }} transition={{ duration: 1.1, repeat: Infinity }} />
+      <span className="text-xs text-red-500 dark:text-red-400 font-medium">Listening</span>
     </div>
   );
-}
+});
 
 // ── Template style helper ─────────────────────────────────────────────────────
 
@@ -163,6 +168,11 @@ export default function Workspace() {
     enabled: !!reportId,
   });
 
+  const { data: settings } = useQuery({
+    queryKey: ["settings"],
+    queryFn: getSettings,
+  });
+
   const updateMut = useMutation({
     mutationFn: (data: Parameters<typeof updateReport>[1]) => updateReport(reportId, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["report", reportId] }),
@@ -180,7 +190,6 @@ export default function Workspace() {
   });
 
   const [rawDictation, setRawDictation] = useState("");
-  const [isListening, setIsListening] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [isStructured, setIsStructured] = useState(false);
   const [isStructuring, setIsStructuring] = useState(false);
@@ -189,12 +198,9 @@ export default function Workspace() {
   const [whisperReady, setWhisperReady] = useState(false);
   const [whisperDownloading, setWhisperDownloading] = useState(false);
   const [whisperDownloadPercent, setWhisperDownloadPercent] = useState<number | null>(null);
-  const [isProcessingChunk, setIsProcessingChunk] = useState(false);
-  const [interimText, setInterimText] = useState("");
+  const [isRecording, setIsRecording] = useState(false);
   const [activeTemplateId, setActiveTemplateId] = useState<number | null>(null);
   const [structuredTemplateId, setStructuredTemplateId] = useState<number | null>(null);
-  const [templateChanged, setTemplateChanged] = useState(false);
-  const [showTemplatePreview, setShowTemplatePreview] = useState(false);
   const dictationBaseRef = useRef("");
 
   const { data: templates } = useQuery({ queryKey: ["templates"], queryFn: getTemplates });
@@ -208,7 +214,7 @@ export default function Workspace() {
     [activeTemplate],
   );
 
-  const whisperRecRef = useRef<WhisperRecorder | null>(null);
+  const whisperRecRef = useRef<MedasrRecorder | null>(null);
   const webSpeechRef = useRef<WebSpeechRecorder | null>(null);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rawDictationRef = useRef(rawDictation);
@@ -276,7 +282,7 @@ export default function Workspace() {
   useEffect(() => {
     if (!report || !editor) return;
     setRawDictation(report.rawDictation ?? "");
-    if (report.structuredContent) {
+    if (report.structuredContent && !isSkeletonOnly(report.structuredContent)) {
       const hasHtml = report.structuredContent.includes("<");
       if (hasHtml) {
         editor.commands.setContent(report.structuredContent);
@@ -286,7 +292,6 @@ export default function Workspace() {
       }
       setIsStructured(true);
       setStructuredTemplateId(report.templateId ?? null);
-      setTemplateChanged(false);
     } else if (report.clinicalHistory || report.findings || report.impression) {
       const html = [
         report.clinicalHistory ? `<h2>Clinical History</h2><p>${report.clinicalHistory}</p>` : "",
@@ -296,7 +301,6 @@ export default function Workspace() {
       editor.commands.setContent(html);
       setIsStructured(true);
       setStructuredTemplateId(report.templateId ?? null);
-      setTemplateChanged(false);
     } else if (report.templateId != null && templates?.length) {
       applyTemplateToEditor(report.templateId);
       setIsStructured(false);
@@ -305,7 +309,7 @@ export default function Workspace() {
   }, [report?.id, templates]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (canUseWhisper()) checkWhisperModelReady().then(setWhisperReady);
+    if (canUseMedasr()) checkMedasrModelReady().then(setWhisperReady);
   }, []);
 
   const autoSaveDictation = useCallback((text: string) => {
@@ -332,11 +336,11 @@ export default function Workspace() {
       if (isTauri()) {
         const { listen } = await import("@tauri-apps/api/event");
         unlistenFn = await listen<{ downloaded: number; total: number; percent: number }>(
-          "whisper-download-progress",
+          "medasr-download-progress",
           (evt) => { setWhisperDownloadPercent(Math.round(evt.payload.percent)); }
         );
       }
-      await downloadWhisperModel();
+      await downloadMedasrModel();
       setWhisperReady(true);
       toast.success("Voice engine ready — dictation enabled");
     } catch { toast.error("Failed to set up voice engine"); }
@@ -352,7 +356,6 @@ export default function Workspace() {
     const combined = joinDictation(prefix, sessionText);
     const display = tentative ? `${combined} ${tentative}`.trim() : combined;
     setRawDictation(display);
-    setInterimText(tentative);
     if (sessionText.trim()) autoSaveDictation(combined);
   }, [autoSaveDictation]);
 
@@ -363,88 +366,57 @@ export default function Workspace() {
   }
 
   const toggleMic = async () => {
-    if (canUseWhisper()) {
+    if (canUseMedasr()) {
       if (!whisperReady) {
         toast.info("Setting up the voice engine…");
         handleDownloadModel();
         return;
       }
-      if (isListening) {
-        setIsListening(false);
-        if (!whisperRecRef.current) return;
-        try {
-          setIsProcessingChunk(true);
-          await whisperRecRef.current.stop();
-          dictationBaseRef.current = rawDictationRef.current.trim();
-          toast.success("Transcription complete");
-        } catch (err) { toast.error(`Transcription failed: ${err}`); }
-        finally { setIsProcessingChunk(false); setInterimText(""); }
-        whisperRecRef.current = null;
+      if (isRecording) {
+        // INSTANT STOP — don't wait for thread join
+        setIsRecording(false);
+        if (whisperRecRef.current) {
+          try { await whisperRecRef.current.stop(); } catch { /* ignore */ }
+          whisperRecRef.current = null;
+        }
+        toast.success("Transcription complete");
       } else {
         try {
           dictationBaseRef.current = rawDictationRef.current.trim();
-          const rec = new WhisperRecorder();
+          const rec = new MedasrRecorder();
+          const deviceName = settings?.preferredInputDevice ?? undefined;
           await rec.start({
             onTranscript: (full, tentative) => updateDictationFromStream(full, tentative),
-            onProcessing: (active) => setIsProcessingChunk(active),
+            onProcessing: () => {}, // no UI feedback needed — "Listening" is always shown
             onError: (msg) => {
               toast.error(msg);
               if (msg.startsWith("Dictation stopped")) {
-                setIsListening(false);
-                setInterimText("");
+                setIsRecording(false);
                 whisperRecRef.current = null;
               }
             },
-          });
+          }, deviceName);
           whisperRecRef.current = rec;
-          setIsListening(true);
+          setIsRecording(true);
         } catch { toast.error("Could not access microphone."); }
       }
       return;
     }
 
-    if (isListening) {
+    if (isRecording) {
       webSpeechRef.current?.stop();
-      setIsListening(false);
-      setInterimText("");
+      setIsRecording(false);
       return;
     }
     webSpeechRef.current = new WebSpeechRecorder(
       (text, isFinal) => {
-        if (isFinal) { appendTranscript(text); setInterimText(""); }
-        else setInterimText(text);
+        if (isFinal) { appendTranscript(text); }
       },
-      (msg) => { toast.error(msg); setIsListening(false); setInterimText(""); },
+      (msg) => { toast.error(msg); setIsRecording(false); },
     );
     webSpeechRef.current.start();
-    setIsListening(true);
+    setIsRecording(true);
   };
-
-  const handleTemplateChange = useCallback((value: string) => {
-    const id = value === "none" ? null : parseInt(value, 10);
-    setActiveTemplateId(id);
-    setShowTemplatePreview(false);
-
-    if (isStructured && id === structuredTemplateId && report?.structuredContent) {
-      editor?.commands.setContent(report.structuredContent);
-      setTemplateChanged(false);
-      setIsStructured(true);
-      updateMut.mutate({ templateId: id });
-      return;
-    }
-
-    if (isStructured && id !== structuredTemplateId) {
-      setTemplateChanged(true);
-      setIsStructured(false);
-      applyTemplateToEditor(id, { forceSkeleton: true });
-    } else {
-      setTemplateChanged(false);
-      applyTemplateToEditor(id, { forceSkeleton: true });
-      if (!isStructured) setIsStructured(false);
-    }
-
-    updateMut.mutate({ templateId: id });
-  }, [updateMut, isStructured, structuredTemplateId, report?.structuredContent, editor, applyTemplateToEditor]);
 
   // Use a ref so startRetryCountdown can call handleStructure without circular deps
   const handleStructureRef = useRef<() => void>(() => {});
@@ -470,15 +442,38 @@ export default function Workspace() {
     setRetryCountdown(null);
   }, []);
 
-  // Cleanup on unmount
-  useEffect(() => () => { if (retryTimerRef.current) clearInterval(retryTimerRef.current); }, []);
+  // Cleanup on unmount — stop recorders, clear all timers, flush pending saves
+  useEffect(() => () => {
+    if (retryTimerRef.current) clearInterval(retryTimerRef.current);
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    if (whisperRecRef.current) { whisperRecRef.current.stop().catch(() => {}); whisperRecRef.current = null; }
+    if (webSpeechRef.current) { webSpeechRef.current.stop(); webSpeechRef.current = null; }
+    // Flush any pending auto-save so the last dictation isn't lost
+    const lastDictation = rawDictationRef.current;
+    if (lastDictation && reportId) {
+      updateMut.mutate({ rawDictation: lastDictation });
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Navigation guard — warn if leaving with unsaved dictation
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      const current = rawDictationRef.current;
+      const saved = report?.rawDictation ?? "";
+      if (current !== saved) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [report?.rawDictation]);
 
   const handleStructure = useCallback(async () => {
     if (!rawDictation.trim()) { toast.error("Please add some dictation first."); return; }
     if (retryTimerRef.current) { clearInterval(retryTimerRef.current); retryTimerRef.current = null; }
     setRetryCountdown(null);
     setIsStructuring(true);
-    setTemplateChanged(false);
     try {
       const result = await structureReport(reportId, {
         rawDictation,
@@ -504,7 +499,6 @@ export default function Workspace() {
       });
       setIsStructured(true);
       setStructuredTemplateId(activeTemplateId);
-      setTemplateChanged(false);
       queryClient.invalidateQueries({ queryKey: ["report", reportId] });
       toast.success("Report structured — review and edit as needed.");
     } catch (err) {
@@ -556,9 +550,12 @@ export default function Workspace() {
     if (!isStructured) { toast.error("Please structure the report before finalizing."); return; }
     try {
       if (editor) {
-        await updateMut.mutateAsync({ structuredContent: editor.getHTML() });
+        await updateMut.mutateAsync({
+          structuredContent: editor.getHTML(),
+          rawDictation: rawDictationRef.current,
+        });
       }
-      finalizeMut.mutate();
+      await finalizeMut.mutateAsync();
     } catch { toast.error("Failed to save before finalizing."); }
   };
 
@@ -575,9 +572,9 @@ export default function Workspace() {
     </div>
   );
 
-  const micLabel = canUseWhisper()
-    ? whisperReady ? (isListening ? "Stop" : "Dictate") : "Set Up Voice"
-    : isListening ? "Stop" : "Dictate";
+  const micLabel = canUseMedasr()
+    ? whisperReady ? (isRecording ? "Stop" : "Dictate") : "Set Up Voice"
+    : isRecording ? "Stop" : "Dictate";
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-background">
@@ -600,7 +597,10 @@ export default function Workspace() {
           {isSaving && <span className="text-xs text-muted-foreground flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />Saving…</span>}
           {isStructured && (
             <Button variant="outline" size="sm" onClick={() => {
-              if (editor) updateMut.mutate({ structuredContent: editor.getHTML() }, { onSuccess: () => toast.success("Saved") });
+              if (editor) updateMut.mutate(
+                { structuredContent: editor.getHTML(), rawDictation: rawDictationRef.current },
+                { onSuccess: () => toast.success("Saved") },
+              );
             }} disabled={updateMut.isPending}>
               <Save className="h-3.5 w-3.5 mr-1.5" /> Save
             </Button>
@@ -634,23 +634,23 @@ export default function Workspace() {
               )}
             </div>
             <div className="flex items-center gap-2">
-              {rawDictation && !isListening && (
+              {rawDictation && !isRecording && (
                 <Button variant="ghost" size="sm" className="h-7 text-xs text-muted-foreground"
                   onClick={() => { setRawDictation(""); autoSaveDictation(""); }}>
                   <RotateCcw className="h-3 w-3 mr-1" />Clear
                 </Button>
               )}
               <Button
-                variant={isListening ? "destructive" : "outline"} size="sm"
-                onClick={toggleMic} disabled={whisperDownloading || isProcessingChunk}
-                className={cn("h-8 gap-1.5 transition-all", isListening && "shadow-sm ring-1 ring-red-400/40")}>
-                {isListening ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
+                variant={isRecording ? "destructive" : "outline"} size="sm"
+                onClick={toggleMic} disabled={whisperDownloading}
+                className={cn("h-8 gap-1.5 transition-all", isRecording && "shadow-sm ring-1 ring-red-400/40")}>
+                {isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
                 <span className="text-xs">{micLabel}</span>
               </Button>
             </div>
           </div>
 
-          <DictationBar isListening={isListening} isProcessingChunk={isProcessingChunk} interimText={interimText} isWhisper={isTauri()} />
+          <DictationBar isRecording={isRecording} />
 
           {/* Dictation text + Structure button — fixed layout, button always visible */}
           <div className="flex flex-col flex-1 overflow-hidden p-4 gap-3" style={{ minHeight: 0 }}>
@@ -658,63 +658,10 @@ export default function Workspace() {
               value={rawDictation}
               onChange={(e) => { setRawDictation(e.target.value); autoSaveDictation(e.target.value); }}
               placeholder={isTauri()
-                ? "Click 'Dictate' to start — near real-time streaming transcription."
+                ? "Click 'Dictate' to start — transcription runs on-device."
                 : "Start dictating or type your findings here…"}
               className="flex-1 resize-none text-sm leading-relaxed font-mono border-border/50 focus-visible:ring-primary/30 bg-background"
             />
-
-            {/* Template selector */}
-            {report.status !== "finalized" && (
-              <div className="shrink-0 space-y-1">
-                <div className="flex items-center gap-2">
-                  <LayoutTemplate className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                  <Select
-                    value={activeTemplateId != null ? String(activeTemplateId) : "none"}
-                    onValueChange={handleTemplateChange}
-                  >
-                    <SelectTrigger className="h-8 text-xs flex-1">
-                      <SelectValue placeholder="No template selected" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="none" className="text-xs text-muted-foreground">
-                        No template
-                      </SelectItem>
-                      {templates?.map(t => (
-                        <SelectItem key={t.id} value={String(t.id)} className="text-xs">
-                          {t.name}
-                          <span className="ml-1.5 text-muted-foreground">({t.modality})</span>
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {activeTemplate && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8 shrink-0"
-                      title="Preview template sections"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setShowTemplatePreview((v) => !v);
-                      }}
-                    >
-                      <Eye className="h-3.5 w-3.5 text-muted-foreground" />
-                    </Button>
-                  )}
-                </div>
-                {templateChanged && isStructured && (
-                  <p className="text-[11px] text-amber-600 dark:text-amber-400 flex items-center gap-1 pl-5">
-                    Template changed — re-structure to apply new sections.
-                  </p>
-                )}
-                {/* Template preview panel */}
-                {showTemplatePreview && activeTemplate && (
-                  <TemplatePreviewPanel blocks={activeTemplate.blocks} />
-                )}
-              </div>
-            )}
 
             <div className="flex flex-col gap-1.5">
               <Button
@@ -842,43 +789,6 @@ export default function Workspace() {
             </AnimatePresence>
           </div>
         </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Template preview panel ─────────────────────────────────────────────────────
-
-function TemplatePreviewPanel({ blocks }: { blocks: string }) {
-  const sections = parseTemplateSections(blocks).map((s) => ({
-    label: s.label,
-    subsections: s.subsections,
-  }));
-
-  if (sections.length === 0) return null;
-
-  return (
-    <div className="border rounded-md bg-muted/30 p-2.5 mt-1">
-      <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-medium mb-1.5">Sections the AI will generate</p>
-      <div className="space-y-1.5">
-        {sections.map((s, i) => (
-          <div key={i}>
-            <div className="flex items-center gap-1.5 text-xs font-medium text-foreground">
-              <span className="w-4 h-4 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[10px] font-bold shrink-0">{i + 1}</span>
-              {s.label}
-            </div>
-            {s.subsections && s.subsections.length > 0 && (
-              <div className="pl-5 mt-1 space-y-0.5">
-                {s.subsections.map((sub, j) => (
-                  <div key={j} className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                    <span className="w-1 h-1 rounded-full bg-muted-foreground/40" />
-                    {sub}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
       </div>
     </div>
   );

@@ -26,19 +26,17 @@ impl RingBuffer {
         self.filled
     }
 
-    pub fn clear(&mut self) {
-        self.write_pos = 0;
-        self.filled = 0;
-    }
-
-    pub fn last_n(&self, n: usize) -> Vec<f32> {
+    /// Copy the last `n` samples into `out`, returning the number of samples written.
+    /// Reuses the caller's buffer to avoid per-call allocation.
+    pub fn last_n_into(&self, n: usize, out: &mut Vec<f32>) -> usize {
         let take = n.min(self.filled);
-        let mut out = Vec::with_capacity(take);
+        out.clear();
+        out.reserve(take.saturating_sub(out.capacity()));
         let mut read_pos = (self.write_pos + self.buffer.len() - take) % self.buffer.len();
         for _ in 0..take {
             out.push(self.buffer[read_pos]);
             read_pos = (read_pos + 1) % self.buffer.len();
         }
-        out
+        take
     }
 }

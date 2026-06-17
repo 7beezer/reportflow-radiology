@@ -40,6 +40,13 @@
     ],
     "macOS": {
       "infoPlist": "Info.plist"
+    },
+    "windows": {
+      "nsis": {
+        "installerHooks": "./windows/nsis/installer-hooks.nsh",
+        "installMode": "both",
+        "displayLanguageSelector": false
+      }
     }
   }
 }

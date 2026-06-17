@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { getSettings, updateSettings } from "@/lib/backend";
+import {
+  getSettings, updateSettings, isTauri,
+  saveSettingsImage, loadSettingsImage, deleteSettingsImage,
+  listInputDevices,
+} from "@/lib/backend";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
@@ -51,19 +56,48 @@ export default function Settings() {
   const sigCanvasRef = useRef<ReactSignatureCanvas>(null);
   const sigInputRef = useRef<HTMLInputElement>(null);
 
+  // Audio input device
+  const [inputDevices, setInputDevices] = useState<string[]>([]);
+  const [selectedDevice, setSelectedDevice] = useState<string>("");
+
   useEffect(() => {
     if (settings) {
       setClinicName(settings.clinicName ?? "");
       setRadiologistName(settings.radiologistName ?? "");
       setRadiologistCredentials(settings.radiologistCredentials ?? "");
       setOpenrouterApiKey(settings.openrouterApiKey ?? "");
+      setSelectedDevice(settings.preferredInputDevice ?? "");
     }
-    // Load from localStorage
-    setHeaderImage(localStorage.getItem("reportflow:headerImage"));
-    setSignature(localStorage.getItem("reportflow:signature"));
+    // Load header style from localStorage (small value, fine there)
     const storedStyle = localStorage.getItem("reportflow:headerStyle") as HeaderStyle | null;
     if (storedStyle && storedStyle in HEADER_THEMES) setHeaderStyle(storedStyle);
+    // Load images from filesystem (Tauri) or localStorage (web)
+    loadImages();
+    // Enumerate audio input devices (Tauri only)
+    if (isTauri()) {
+      listInputDevices().then(setInputDevices).catch(() => {});
+    }
   }, [settings]);
+
+  const loadImages = async () => {
+    if (isTauri()) {
+      try {
+        const headerBytes = await loadSettingsImage("headerImage");
+        if (headerBytes) {
+          const base64 = btoa(headerBytes.reduce((acc, b) => acc + String.fromCharCode(b), ""));
+          setHeaderImage(`data:image/png;base64,${base64}`);
+        }
+        const sigBytes = await loadSettingsImage("signature");
+        if (sigBytes) {
+          const base64 = btoa(sigBytes.reduce((acc, b) => acc + String.fromCharCode(b), ""));
+          setSignature(`data:image/png;base64,${base64}`);
+        }
+      } catch { /* ignore — images are optional */ }
+    } else {
+      setHeaderImage(localStorage.getItem("reportflow:headerImage"));
+      setSignature(localStorage.getItem("reportflow:signature"));
+    }
+  };
 
   const handleSaveProfile = () => {
     updateMut.mutate({ clinicName, radiologistName, radiologistCredentials });
@@ -83,55 +117,82 @@ export default function Settings() {
 
   // ── Header image handlers ──────────────────────────────────────────────────
 
-  const handleHeaderUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleHeaderUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       const data = ev.target?.result as string;
       setHeaderImage(data);
-      localStorage.setItem("reportflow:headerImage", data);
+      if (isTauri()) {
+        // Save raw bytes to filesystem
+        const base64 = data.split(",")[1] || "";
+        const bytes = Array.from(atob(base64), c => c.charCodeAt(0));
+        await saveSettingsImage("headerImage", bytes).catch(() => {});
+      } else {
+        localStorage.setItem("reportflow:headerImage", data);
+      }
       toast.success("Hospital header saved");
     };
     reader.readAsDataURL(file);
   };
 
-  const removeHeader = () => {
+  const removeHeader = async () => {
     setHeaderImage(null);
-    localStorage.removeItem("reportflow:headerImage");
+    if (isTauri()) {
+      await deleteSettingsImage("headerImage").catch(() => {});
+    } else {
+      localStorage.removeItem("reportflow:headerImage");
+    }
     if (headerInputRef.current) headerInputRef.current.value = "";
     toast.success("Header removed");
   };
 
   // ── Signature handlers ─────────────────────────────────────────────────────
 
-  const handleSaveDrawnSignature = () => {
+  const handleSaveDrawnSignature = async () => {
     if (!sigCanvasRef.current || sigCanvasRef.current.isEmpty()) {
       toast.error("Please draw your signature first.");
       return;
     }
     const data = sigCanvasRef.current.toDataURL("image/png");
     setSignature(data);
-    localStorage.setItem("reportflow:signature", data);
+    if (isTauri()) {
+      const base64 = data.split(",")[1] || "";
+      const bytes = Array.from(atob(base64), c => c.charCodeAt(0));
+      await saveSettingsImage("signature", bytes).catch(() => {});
+    } else {
+      localStorage.setItem("reportflow:signature", data);
+    }
     toast.success("Signature saved");
   };
 
-  const handleSignatureUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleSignatureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const reader = new FileReader();
-    reader.onload = (ev) => {
+    reader.onload = async (ev) => {
       const data = ev.target?.result as string;
       setSignature(data);
-      localStorage.setItem("reportflow:signature", data);
+      if (isTauri()) {
+        const base64 = data.split(",")[1] || "";
+        const bytes = Array.from(atob(base64), c => c.charCodeAt(0));
+        await saveSettingsImage("signature", bytes).catch(() => {});
+      } else {
+        localStorage.setItem("reportflow:signature", data);
+      }
       toast.success("Signature saved");
     };
     reader.readAsDataURL(file);
   };
 
-  const removeSignature = () => {
+  const removeSignature = async () => {
     setSignature(null);
-    localStorage.removeItem("reportflow:signature");
+    if (isTauri()) {
+      await deleteSettingsImage("signature").catch(() => {});
+    } else {
+      localStorage.removeItem("reportflow:signature");
+    }
     if (sigInputRef.current) sigInputRef.current.value = "";
     sigCanvasRef.current?.clear();
     toast.success("Signature removed");
@@ -156,6 +217,7 @@ export default function Settings() {
         <TabsList className="mb-6">
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="branding">Header & Signature</TabsTrigger>
+          <TabsTrigger value="audio">Audio</TabsTrigger>
           <TabsTrigger value="ai">AI Configuration</TabsTrigger>
           <TabsTrigger value="about">About</TabsTrigger>
         </TabsList>
@@ -334,6 +396,60 @@ export default function Settings() {
           </Card>
         </TabsContent>
 
+        {/* ── Audio ────────────────────────────────────────────────────────── */}
+        <TabsContent value="audio">
+          <Card>
+            <CardHeader>
+              <CardTitle>Audio Input</CardTitle>
+              <CardDescription>
+                Select which microphone to use for voice dictation.
+                The selected device is used for all new dictation sessions.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {!isTauri() ? (
+                <p className="text-sm text-muted-foreground">
+                  Microphone selection is only available in the desktop app.
+                </p>
+              ) : inputDevices.length === 0 ? (
+                <p className="text-sm text-muted-foreground">
+                  No microphones detected. Connect a microphone and reopen Settings.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <Label>Input Device</Label>
+                    <Select
+                      value={selectedDevice}
+                      onValueChange={(val) => {
+                        setSelectedDevice(val);
+                        updateMut.mutate({ preferredInputDevice: val || null });
+                      }}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder="System default" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="">System Default</SelectItem>
+                        {inputDevices.map((device) => (
+                          <SelectItem key={device} value={device}>
+                            {device}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {selectedDevice
+                      ? `Using: ${selectedDevice}`
+                      : "Using system default microphone"}
+                  </p>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
         {/* ── AI ──────────────────────────────────────────────────────────── */}
         <TabsContent value="ai">
           <Card>
@@ -390,7 +506,7 @@ export default function Settings() {
               <div className="grid grid-cols-2 gap-4 text-sm">
                 <InfoItem label="Application" value="ReportFlow Radiology" />
                 <InfoItem label="Version" value="1.0.0 (Desktop)" />
-                <InfoItem label="Voice Engine" value="whisper.cpp (local) / Web Speech API (web)" />
+                <InfoItem label="Voice Engine" value="MedASR (local ONNX) / Web Speech API (web)" />
                 <InfoItem label="AI Provider" value="OpenRouter (configurable)" />
                 <InfoItem label="PDF Export" value="Vector PDF via @react-pdf/renderer" />
                 <InfoItem label="Data Storage" value="SQLite (desktop) / PostgreSQL (web)" />
@@ -398,7 +514,7 @@ export default function Settings() {
               <Separator />
               <p className="text-xs text-muted-foreground leading-relaxed">
                 ReportFlow is a privacy-focused radiology reporting tool. In desktop mode, voice
-                transcription runs entirely on-device via <strong>whisper.cpp</strong> — no audio
+                transcription runs entirely on-device via <strong>MedASR</strong> (ONNX Runtime) — no audio
                 is ever sent to a server. Report data is stored locally and never shared.
               </p>
             </CardContent>

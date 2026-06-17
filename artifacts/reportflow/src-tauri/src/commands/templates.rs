@@ -75,7 +75,6 @@ pub fn update_template(
     state: State<'_, AppState>,
 ) -> Result<Template, String> {
     let db = state.db.lock().map_err(|e| e.to_string())?;
-    // Prevent editing system templates
     let is_system: i64 = db
         .query_row(
             "SELECT is_system FROM templates WHERE id = ?1",

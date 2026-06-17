@@ -80,10 +80,13 @@ jobs:
           releaseBody: |
             ## ReportFlow Radiology — Windows Desktop App
 
-            Download the `.msi` installer below and run it to install ReportFlow.
+            Download the `.exe` installer below and run it to install ReportFlow.
 
-            **Voice dictation:** on first launch a setup dialog guides you through downloading the Whisper speech model (~244 MB).
+            **Voice dictation:** on first launch a setup dialog guides you through downloading the MedASR medical speech model (~400 MB).
             All transcription runs fully offline after that — no internet required.
+
+            **Clean install/uninstall:** the installer offers a "Remove previous data" option before installing,
+            and the uninstaller optionally removes all reports, settings, and the voice model.
           releaseDraft: true
           prerelease: false
           args: --target x86_64-pc-windows-msvc
@@ -101,7 +104,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ReportFlow-windows-installers
-          path: |
-            artifacts/reportflow/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/msi/*.msi
-            artifacts/reportflow/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+          path: artifacts/reportflow/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
           retention-days: 30
