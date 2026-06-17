@@ -101,17 +101,21 @@ struct InferenceResult {
     text: String,
 }
 
+struct InferenceError {
+    message: String,
+}
+
 fn inference_worker(
     rx: mpsc::Receiver<InferenceRequest>,
-    tx: mpsc::Sender<InferenceResult>,
+    tx: mpsc::Sender<Result<InferenceResult, InferenceError>>,
 ) {
     for req in rx {
         match medasr::transcribe(req.pcm, None) {
             Ok(text) => {
-                let _ = tx.send(InferenceResult { text });
+                let _ = tx.send(Ok(InferenceResult { text }));
             }
-            Err(_e) => {
-                // Log error but don't send — main thread handles errors
+            Err(e) => {
+                let _ = tx.send(Err(InferenceError { message: e }));
             }
         }
     }
@@ -151,7 +155,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
     // This naturally adapts: early (fast inference) = frequent decodes,
     // later (slow inference) = fewer decodes, but each with more complete audio.
     let (audio_tx, audio_rx) = mpsc::sync_channel::<InferenceRequest>(1);
-    let (result_tx, result_rx) = mpsc::channel::<InferenceResult>();
+    let (result_tx, result_rx) = mpsc::channel::<Result<InferenceResult, InferenceError>>();
     let _inference_handle = thread::Builder::new()
         .name("medasr-inference".into())
         .spawn(move || inference_worker(audio_rx, result_tx));
@@ -171,7 +175,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
         // 2. Collect any inference results (non-blocking)
         loop {
             match result_rx.try_recv() {
-                Ok(result) => {
+                Ok(Ok(result)) => {
                     if let Ok(mut errors) = shared.consecutive_errors.lock() {
                         *errors = 0;
                     }
@@ -185,6 +189,15 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
                             false,
                         );
                         last_decode_succeeded = true;
+                    }
+                }
+                Ok(Err(err)) => {
+                    let mut errors = shared.consecutive_errors.lock().unwrap_or_else(|e| e.into_inner());
+                    *errors += 1;
+                    let count = *errors;
+                    drop(errors);
+                    if count <= 3 {
+                        let _ = app.emit("dictation-error", format!("Transcription error: {}", err.message));
                     }
                 }
                 Err(TryRecvError::Empty) => break,
@@ -262,17 +275,25 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
 
     // Wait for the final inference result (with timeout to avoid hanging).
     if has_final_work {
-        if let Ok(result) = result_rx.recv_timeout(Duration::from_secs(5)) {
-            if let Ok(mut stabilizer) = shared.stabilizer.lock() {
-                stabilizer.update(result.text.trim());
+        match result_rx.recv_timeout(Duration::from_secs(5)) {
+            Ok(Ok(result)) => {
+                if let Ok(mut stabilizer) = shared.stabilizer.lock() {
+                    stabilizer.update(result.text.trim());
+                }
             }
+            Ok(Err(err)) => {
+                let _ = app.emit("dictation-error", format!("Final transcription error: {}", err.message));
+            }
+            Err(_) => {} // timeout or disconnected — proceed to drain
         }
     }
 
     // Drain any other results that snuck in
-    while let Ok(result) = result_rx.try_recv() {
-        if let Ok(mut stabilizer) = shared.stabilizer.lock() {
-            stabilizer.update(result.text.trim());
+    while let Ok(inner) = result_rx.try_recv() {
+        if let Ok(inference_result) = inner {
+            if let Ok(mut stabilizer) = shared.stabilizer.lock() {
+                stabilizer.update(inference_result.text.trim());
+            }
         }
     }
 

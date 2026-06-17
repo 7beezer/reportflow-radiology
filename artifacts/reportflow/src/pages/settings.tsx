@@ -422,15 +422,15 @@ export default function Settings() {
                     <Select
                       value={selectedDevice}
                       onValueChange={(val) => {
-                        setSelectedDevice(val);
-                        updateMut.mutate({ preferredInputDevice: val || null });
+                        setSelectedDevice(val === "__default__" ? "" : val);
+                        updateMut.mutate({ preferredInputDevice: val === "__default__" ? null : val });
                       }}
                     >
                       <SelectTrigger>
                         <SelectValue placeholder="System default" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="">System Default</SelectItem>
+                        <SelectItem value="__default__">System Default</SelectItem>
                         {inputDevices.map((device) => (
                           <SelectItem key={device} value={device}>
                             {device}

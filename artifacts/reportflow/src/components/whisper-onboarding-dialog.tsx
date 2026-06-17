@@ -157,19 +157,23 @@ export function WhisperOnboardingDialog() {
               </div>
               <DialogTitle className="text-xl">Downloading voice engine…</DialogTitle>
               <DialogDescription className="text-center text-sm mt-1">
-                Please keep the app open. This only happens once.
+                Please keep the app open. This may take a few minutes on first launch.
               </DialogDescription>
             </DialogHeader>
 
             <div className="py-4 space-y-3">
               <div className="w-full bg-muted rounded-full h-2.5 overflow-hidden">
-                <div
-                  className="bg-primary h-2.5 rounded-full transition-all duration-300 ease-out"
-                  style={{ width: `${pct}%` }}
-                />
+                {hasTotal ? (
+                  <div
+                    className="bg-primary h-2.5 rounded-full transition-all duration-300 ease-out"
+                    style={{ width: `${pct}%` }}
+                  />
+                ) : (
+                  <div className="bg-primary h-2.5 rounded-full animate-pulse" style={{ width: "60%" }} />
+                )}
               </div>
               <div className="flex justify-between text-xs text-muted-foreground font-mono tabular-nums">
-                <span>{pct > 0 ? `${pct.toFixed(1)}%` : "Starting…"}</span>
+                <span>{hasTotal ? `${pct.toFixed(1)}%` : "Downloading…"}</span>
                 {hasTotal && progress && (
                   <span>{fmt(progress.downloaded)} / {fmt(progress.total)}</span>
                 )}

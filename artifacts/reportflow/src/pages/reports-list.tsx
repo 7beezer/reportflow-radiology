@@ -29,7 +29,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 
-const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "PET-CT", "Fluoroscopy", "Mammography", "Nuclear Medicine", "Other"];
+  const MODALITIES = ["Radiology", "Mammography", "Nuclear Medicine", "Minimal", "General", "Other"];
 
 export default function ReportsList() {
   const [search, setSearch] = useState("");

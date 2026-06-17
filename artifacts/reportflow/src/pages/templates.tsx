@@ -91,7 +91,7 @@ const BODY_COLORS = [
   { name: "Dark Green", value: "#14532d" },
 ];
 
-const MODALITIES = ["CT", "MRI", "X-Ray", "Ultrasound", "PET", "PET-CT", "Fluoroscopy", "Mammography", "Nuclear Medicine", "General"] as const;
+  const MODALITIES = ["Radiology", "Mammography", "Nuclear Medicine", "Minimal", "General"] as const;
 type ModalityKey = typeof MODALITIES[number];
 
 const MODALITY_COLORS: Record<string, string> = {
@@ -416,7 +416,7 @@ function withFontFallback(style: Partial<HeadingStyle>): HeadingStyle {
 function initEditorState(template: Template | null): EditorState {
   if (!template) {
     return {
-      name: "", modality: "CT", description: "",
+      name: "", modality: "Radiology", description: "",
       sectionStyle: { ...DEFAULT_SECTION_STYLE },
       subsectionStyle: { ...DEFAULT_SUBSECTION_STYLE },
       bodyStyle: { ...DEFAULT_BODY_STYLE },

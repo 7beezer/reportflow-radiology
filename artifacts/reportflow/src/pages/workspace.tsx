@@ -216,11 +216,13 @@ export default function Workspace() {
 
   const whisperRecRef = useRef<MedasrRecorder | null>(null);
   const webSpeechRef = useRef<WebSpeechRecorder | null>(null);
-  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveEditorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveDictationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rawDictationRef = useRef(rawDictation);
   useEffect(() => { rawDictationRef.current = rawDictation; }, [rawDictation]);
 
   const editor = useEditor({
+    editable: false,
     extensions: [
       StarterKit.configure({ heading: { levels: [1, 2, 3] } }),
       TextAlign.configure({ types: ["heading", "paragraph"] }),
@@ -251,8 +253,8 @@ export default function Workspace() {
       },
     },
     onUpdate: ({ editor }) => {
-      if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-      saveTimerRef.current = setTimeout(() => {
+      if (saveEditorTimerRef.current) clearTimeout(saveEditorTimerRef.current);
+      saveEditorTimerRef.current = setTimeout(() => {
         if (editor.isDestroyed) return;
         setIsSaving(true);
         updateMut.mutate({ structuredContent: editor.getHTML() }, { onSettled: () => setIsSaving(false) });
@@ -309,12 +311,16 @@ export default function Workspace() {
   }, [report?.id, templates]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
+    if (editor) editor.setEditable(isStructured);
+  }, [isStructured, editor]);
+
+  useEffect(() => {
     if (canUseMedasr()) checkMedasrModelReady().then(setWhisperReady);
   }, []);
 
   const autoSaveDictation = useCallback((text: string) => {
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
-    saveTimerRef.current = setTimeout(() => {
+    if (saveDictationTimerRef.current) clearTimeout(saveDictationTimerRef.current);
+    saveDictationTimerRef.current = setTimeout(() => {
       setIsSaving(true);
       updateMut.mutate({ rawDictation: text }, { onSettled: () => setIsSaving(false) });
     }, 1500);
@@ -445,7 +451,8 @@ export default function Workspace() {
   // Cleanup on unmount — stop recorders, clear all timers, flush pending saves
   useEffect(() => () => {
     if (retryTimerRef.current) clearInterval(retryTimerRef.current);
-    if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    if (saveEditorTimerRef.current) clearTimeout(saveEditorTimerRef.current);
+    if (saveDictationTimerRef.current) clearTimeout(saveDictationTimerRef.current);
     if (whisperRecRef.current) { whisperRecRef.current.stop().catch(() => {}); whisperRecRef.current = null; }
     if (webSpeechRef.current) { webSpeechRef.current.stop(); webSpeechRef.current = null; }
     // Flush any pending auto-save so the last dictation isn't lost
@@ -595,16 +602,14 @@ export default function Workspace() {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {isSaving && <span className="text-xs text-muted-foreground flex items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" />Saving…</span>}
-          {isStructured && (
-            <Button variant="outline" size="sm" onClick={() => {
-              if (editor) updateMut.mutate(
-                { structuredContent: editor.getHTML(), rawDictation: rawDictationRef.current },
-                { onSuccess: () => toast.success("Saved") },
-              );
-            }} disabled={updateMut.isPending}>
-              <Save className="h-3.5 w-3.5 mr-1.5" /> Save
-            </Button>
-          )}
+          <Button variant="outline" size="sm" onClick={() => {
+            if (editor) updateMut.mutate(
+              { structuredContent: editor.getHTML(), rawDictation: rawDictationRef.current },
+              { onSuccess: () => toast.success("Saved") },
+            );
+          }} disabled={updateMut.isPending || !rawDictation.trim()}>
+            <Save className="h-3.5 w-3.5 mr-1.5" /> Save
+          </Button>
           <Button size="sm" onClick={handleFinalize}
             disabled={finalizeMut.isPending || !isStructured || report.status === "finalized"}
             className="font-medium">
@@ -704,8 +709,8 @@ export default function Workspace() {
             )}
           </div>
 
-          {/* Formatting toolbar — visible when structured or template skeleton shown */}
-          {(isStructured || (activeTemplate && !isStructuring && retryCountdown === null)) && (
+          {/* Formatting toolbar — visible only after AI structuring */}
+          {isStructured && (
             <div className="shrink-0 bg-card border-b">
               <Toolbar editor={editor} />
             </div>
@@ -758,6 +763,12 @@ export default function Workspace() {
                   transition={{ duration: 0.25 }}
                   className="mx-auto max-w-[680px] bg-white dark:bg-zinc-950 shadow-md rounded-sm min-h-[860px]"
                 >
+                  {!isStructured && (
+                    <div className="flex items-center gap-2 px-10 py-2.5 bg-primary/5 border-b border-primary/10 text-xs text-muted-foreground">
+                      <FileText className="h-3.5 w-3.5 text-primary/60" />
+                      <span>Template preview — structure with AI to fill in and enable editing</span>
+                    </div>
+                  )}
                   {templateStyleCss && (
                     <style>{`
                       #rfw-ed-${reportId} .ProseMirror h2 { ${templateStyleCss.h2} }

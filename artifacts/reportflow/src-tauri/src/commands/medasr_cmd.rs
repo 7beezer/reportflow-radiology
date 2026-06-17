@@ -66,24 +66,11 @@ pub async fn download_medasr_model(app: AppHandle) -> Result<String, String> {
             },
         );
 
-        // Download tokens.txt
-        let api_clone = api.clone();
-        let tok_file_dl = tok_file.clone();
-        let app_clone = app.clone();
-        tokio::spawn(async move {
-            let _ =
-                download_with_progress(&api_clone, "tokens.txt", &tok_file_dl, &app_clone).await;
-        });
+        download_with_progress(&api, "tokens.txt", &tok_file, &app)
+            .await?;
 
-        // Download model.onnx
-        let api_clone2 = api.clone();
-        let model_file_clone = model_file.clone();
-        let app_clone2 = app.clone();
-        tokio::spawn(async move {
-            let _ =
-                download_with_progress(&api_clone2, "model.onnx", &model_file_clone, &app_clone2)
-                    .await;
-        });
+        download_with_progress(&api, "model.onnx", &model_file, &app)
+            .await?;
     }
 
     Ok(model_dir().to_string_lossy().to_string())
@@ -99,7 +86,6 @@ async fn download_with_progress(
         return Ok(());
     }
 
-    // Use non-gated community ONNX export (Apache-2.0 license)
     let api_repo = api.model("ysdede/medasr-onnx".to_string());
 
     let _ = app.emit(
@@ -116,7 +102,6 @@ async fn download_with_progress(
         .await
         .map_err(|e| format!("Failed to download {}: {}", filename, e))?;
 
-    // Copy from cache to our target location
     std::fs::copy(&cached_path, output_path)
         .map_err(|e| format!("Failed to copy downloaded file: {}", e))?;
 
