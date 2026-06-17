@@ -44,8 +44,9 @@ pub async fn download_medasr_model(app: AppHandle) -> Result<String, String> {
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
 
     let model_file = onnx_model_path();
+    let data_file = model_dir().join("model.onnx.data");
     let tok_file = tokens_path();
-    if model_file.exists() && tok_file.exists() {
+    if model_file.exists() && data_file.exists() && tok_file.exists() {
         let _ = app.emit(
             "medasr-download-progress",
             DownloadProgress {
@@ -70,6 +71,9 @@ pub async fn download_medasr_model(app: AppHandle) -> Result<String, String> {
             .await?;
 
         download_with_progress(&api, "model.onnx", &model_file, &app)
+            .await?;
+
+        download_with_progress(&api, "model.onnx.data", &data_file, &app)
             .await?;
     }
 

@@ -59,17 +59,13 @@ impl TranscriptStabilizer {
             }
         }
 
-        // Build stable text and tentative without intermediate joins
-        if stable_len > 0 {
-            // Append stable words to committed
-            for w in &curr_words[..stable_len] {
-                if self.committed.is_empty() {
-                    self.committed.push_str(w);
-                } else {
-                    self.committed.push(' ');
-                    self.committed.push_str(w);
-                }
+        // Rebuild committed from the stable prefix (not append — prevents duplication)
+        self.committed.clear();
+        for (i, w) in curr_words[..stable_len].iter().enumerate() {
+            if i > 0 {
+                self.committed.push(' ');
             }
+            self.committed.push_str(w);
         }
 
         // Build tentative from remaining words

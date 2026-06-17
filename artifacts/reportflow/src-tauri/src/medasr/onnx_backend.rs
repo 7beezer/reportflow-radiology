@@ -87,7 +87,7 @@ pub fn tokens_path() -> PathBuf {
 }
 
 pub fn is_model_downloaded() -> bool {
-    onnx_model_path().exists() && tokens_path().exists()
+    onnx_model_path().exists() && model_dir().join("model.onnx.data").exists() && tokens_path().exists()
 }
 
 // ── Worker lifecycle ──────────────────────────────────────────────────────────

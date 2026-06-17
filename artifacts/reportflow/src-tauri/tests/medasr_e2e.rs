@@ -14,14 +14,21 @@ fn model_dir() -> PathBuf {
         .join("medasr")
 }
 
+fn is_model_complete() -> bool {
+    let dir = model_dir();
+    dir.join("model.onnx").exists()
+        && dir.join("model.onnx.data").exists()
+        && dir.join("tokens.txt").exists()
+}
+
 #[test]
 fn test_medasr_e2e() {
     let model_path = model_dir().join("model.onnx");
     let tokens_path = model_dir().join("tokens.txt");
     let test_dir = model_dir().join("test_wavs");
 
-    if !model_path.exists() || !tokens_path.exists() {
-        eprintln!("Model files not found — skipping E2E test");
+    if !is_model_complete() {
+        eprintln!("Model files not found (need model.onnx + model.onnx.data + tokens.txt) — skipping E2E test");
         return;
     }
 
@@ -124,7 +131,7 @@ fn test_streaming_growing_buffer() {
     let model_path = model_dir().join("model.onnx");
     let tokens_path = model_dir().join("tokens.txt");
 
-    if !model_path.exists() || !tokens_path.exists() {
+    if !is_model_complete() {
         eprintln!("Model files not found — skipping streaming test");
         return;
     }
