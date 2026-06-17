@@ -36,7 +36,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: aarch64-apple-darwin
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -62,7 +62,7 @@ jobs:
 
             Download the `.dmg` file below and drag ReportFlow to your Applications folder.
 
-            **Universal binary** — runs natively on Apple Silicon (M1/M2/M3/M4) and Intel Macs.
+            **Apple Silicon (M1/M2/M3/M4)** — native build for ARM Macs.
 
             **Voice dictation:** on first launch a setup dialog guides you through downloading
             the MedASR medical speech model (~400 MB). All transcription runs fully offline after that —
@@ -78,22 +78,20 @@ jobs:
             > ```
           releaseDraft: true
           prerelease: false
-          args: --target universal-apple-darwin
+          args: --target aarch64-apple-darwin
 
       - name: Build Tauri app (manual)
         if: github.event_name == 'workflow_dispatch'
         uses: tauri-apps/tauri-action@v0
         with:
           projectPath: artifacts/reportflow
-          args: --target universal-apple-darwin
+          args: --target aarch64-apple-darwin
 
       - name: Upload macOS installers
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: ReportFlow-macos-installers
-          path: |
-            artifacts/reportflow/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
-            artifacts/reportflow/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+          path: artifacts/reportflow/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           retention-days: 30
           if-no-files-found: warn
