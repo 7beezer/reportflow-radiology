@@ -1,6 +1,7 @@
 use std::path::PathBuf;
+
 use cpal::traits::{DeviceTrait, HostTrait};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
 use crate::dictation::DictationHandle;
 use crate::medasr;
@@ -21,14 +22,6 @@ pub fn model_dir() -> PathBuf {
     models_dir().join("medasr")
 }
 
-pub fn onnx_model_path() -> PathBuf {
-    model_dir().join("model.onnx")
-}
-
-pub fn tokens_path() -> PathBuf {
-    model_dir().join("tokens.txt")
-}
-
 #[derive(serde::Serialize, Clone)]
 pub struct DownloadProgress {
     pub downloaded: u64,
@@ -36,17 +29,11 @@ pub struct DownloadProgress {
     pub percent: f32,
 }
 
+/// Install the bundled MedASR model into the user data directory.
+/// Called automatically on first launch; also exposed as a Tauri command.
 #[tauri::command]
-pub async fn download_medasr_model(app: AppHandle) -> Result<String, String> {
-    use hf_hub::api::tokio::Api;
-
-    let dir = model_dir();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-
-    let model_file = onnx_model_path();
-    let data_file = model_dir().join("model.onnx.data");
-    let tok_file = tokens_path();
-    if model_file.exists() && data_file.exists() && tok_file.exists() {
+pub async fn ensure_medasr_model(app: AppHandle) -> Result<String, String> {
+    if medasr::is_model_downloaded() {
         let _ = app.emit(
             "medasr-download-progress",
             DownloadProgress {
@@ -55,59 +42,31 @@ pub async fn download_medasr_model(app: AppHandle) -> Result<String, String> {
                 percent: 100.0,
             },
         );
-    } else {
-        let api = Api::new().map_err(|e| format!("Failed to create HuggingFace API: {}", e))?;
+        return Ok(model_dir().to_string_lossy().to_string());
+    }
 
-        let _ = app.emit(
-            "medasr-download-progress",
-            DownloadProgress {
-                downloaded: 0,
-                total: 0,
-                percent: 0.0,
-            },
+    let resource_dir = app
+        .path()
+        .resource_dir()
+        .map_err(|e| format!("Failed to resolve resource directory: {}", e))?;
+    let bundled = medasr::bundled_model_dir(&resource_dir);
+
+    if !medasr::is_dir_complete(&bundled) {
+        return Err(
+            "Voice model is not bundled with this build. Reinstall the application.".to_string(),
         );
-
-        download_with_progress(&api, "tokens.txt", &tok_file, &app)
-            .await?;
-
-        download_with_progress(&api, "model.onnx", &model_file, &app)
-            .await?;
-
-        download_with_progress(&api, "model.onnx.data", &data_file, &app)
-            .await?;
     }
-
-    Ok(model_dir().to_string_lossy().to_string())
-}
-
-async fn download_with_progress(
-    api: &hf_hub::api::tokio::Api,
-    filename: &str,
-    output_path: &std::path::Path,
-    app: &AppHandle,
-) -> Result<(), String> {
-    if output_path.exists() {
-        return Ok(());
-    }
-
-    let api_repo = api.model("ysdede/medasr-onnx".to_string());
 
     let _ = app.emit(
         "medasr-download-progress",
         DownloadProgress {
             downloaded: 0,
             total: 0,
-            percent: 0.0,
+            percent: 10.0,
         },
     );
 
-    let cached_path = api_repo
-        .get(filename)
-        .await
-        .map_err(|e| format!("Failed to download {}: {}", filename, e))?;
-
-    std::fs::copy(&cached_path, output_path)
-        .map_err(|e| format!("Failed to copy downloaded file: {}", e))?;
+    medasr::install_model_from(&bundled)?;
 
     let _ = app.emit(
         "medasr-download-progress",
@@ -118,7 +77,13 @@ async fn download_with_progress(
         },
     );
 
-    Ok(())
+    Ok(model_dir().to_string_lossy().to_string())
+}
+
+/// Backwards-compatible alias — installs bundled model instead of downloading.
+#[tauri::command]
+pub async fn download_medasr_model(app: AppHandle) -> Result<String, String> {
+    ensure_medasr_model(app).await
 }
 
 #[tauri::command]
@@ -132,9 +97,7 @@ pub fn list_input_devices() -> Result<Vec<String>, String> {
     let devices = host
         .input_devices()
         .map_err(|e| format!("Failed to enumerate input devices: {}", e))?;
-    let names: Vec<String> = devices
-        .filter_map(|d| d.name().ok())
-        .collect();
+    let names: Vec<String> = devices.filter_map(|d| d.name().ok()).collect();
     Ok(names)
 }
 
@@ -145,9 +108,7 @@ pub async fn start_dictation(
     device_name: Option<String>,
 ) -> Result<(), String> {
     if !medasr::is_model_downloaded() {
-        return Err(
-            "MedASR model not downloaded. Call download_medasr_model first.".to_string(),
-        );
+        ensure_medasr_model(app.clone()).await?;
     }
 
     let model_path = model_dir().to_string_lossy().to_string();
@@ -178,8 +139,6 @@ pub async fn stop_dictation(state: State<'_, AppState>) -> Result<(), String> {
     };
 
     if let Some(session) = session {
-        // Non-blocking stop — signal thread and return immediately.
-        // The thread will clean up on its own.
         session.stop();
     }
     Ok(())
@@ -190,12 +149,11 @@ pub async fn transcribe_audio(
     pcm: Vec<f32>,
     _language: Option<String>,
     prompt: Option<String>,
+    app: AppHandle,
     _state: State<'_, AppState>,
 ) -> Result<String, String> {
     if !medasr::is_model_downloaded() {
-        return Err(
-            "MedASR model not downloaded. Call download_medasr_model first.".to_string(),
-        );
+        ensure_medasr_model(app).await?;
     }
 
     let model_path = model_dir().to_string_lossy().to_string();
@@ -223,7 +181,9 @@ pub async fn save_pdf_bytes(
             let _ = tx.send(file_path.map(|fp| fp.into_path().ok()).flatten());
         });
 
-    let path = rx.await.map_err(|e| format!("Dialog channel error: {}", e))?
+    let path = rx
+        .await
+        .map_err(|e| format!("Dialog channel error: {}", e))?
         .ok_or_else(|| "No file path selected".to_string())?;
 
     std::fs::write(path, bytes).map_err(|e| e.to_string())?;

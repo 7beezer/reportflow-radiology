@@ -1,15 +1,18 @@
 pub struct TranscriptStabilizer {
-    committed: String,
+    /// Finalized text from earlier phrases (survives VAD pauses).
+    session: String,
+    /// Stable prefix within the current phrase decode.
+    phrase_stable: String,
     tentative: String,
     last_decode: String,
-    /// Reusable buffer for full() to avoid allocation on every call.
     full_buf: String,
 }
 
 impl TranscriptStabilizer {
     pub fn new() -> Self {
         Self {
-            committed: String::new(),
+            session: String::new(),
+            phrase_stable: String::new(),
             tentative: String::new(),
             last_decode: String::new(),
             full_buf: String::new(),
@@ -18,17 +21,18 @@ impl TranscriptStabilizer {
 
     #[allow(dead_code)]
     pub fn reset(&mut self) {
-        self.committed.clear();
+        self.session.clear();
+        self.phrase_stable.clear();
         self.tentative.clear();
         self.last_decode.clear();
         self.full_buf.clear();
     }
 
     pub fn finalize_phrase(&mut self) {
-        if !self.tentative.is_empty() {
-            self.committed = join_text(&self.committed, &self.tentative);
-            self.tentative.clear();
-        }
+        let phrase = join_text(&self.phrase_stable, &self.tentative);
+        self.session = join_text(&self.session, &phrase);
+        self.phrase_stable.clear();
+        self.tentative.clear();
         self.last_decode.clear();
     }
 
@@ -41,8 +45,6 @@ impl TranscriptStabilizer {
             };
         }
 
-        // Find the longest common prefix of words between last and current decode.
-        // Use iterators to avoid Vec allocations.
         let prev_words: Vec<&str> = if self.last_decode.is_empty() {
             Vec::new()
         } else {
@@ -59,16 +61,14 @@ impl TranscriptStabilizer {
             }
         }
 
-        // Rebuild committed from the stable prefix (not append — prevents duplication)
-        self.committed.clear();
+        self.phrase_stable.clear();
         for (i, w) in curr_words[..stable_len].iter().enumerate() {
             if i > 0 {
-                self.committed.push(' ');
+                self.phrase_stable.push(' ');
             }
-            self.committed.push_str(w);
+            self.phrase_stable.push_str(w);
         }
 
-        // Build tentative from remaining words
         self.tentative.clear();
         for (i, w) in curr_words[stable_len..].iter().enumerate() {
             if i > 0 {
@@ -87,16 +87,9 @@ impl TranscriptStabilizer {
 
     pub fn full(&mut self) -> String {
         self.full_buf.clear();
-        match (self.committed.is_empty(), self.tentative.is_empty()) {
-            (true, true) => {},
-            (true, false) => self.full_buf.push_str(&self.tentative),
-            (false, true) => self.full_buf.push_str(&self.committed),
-            (false, false) => {
-                self.full_buf.push_str(&self.committed);
-                self.full_buf.push(' ');
-                self.full_buf.push_str(&self.tentative);
-            }
-        }
+        let current = join_text(&self.phrase_stable, &self.tentative);
+        let combined = join_text(&self.session, &current);
+        self.full_buf.push_str(&combined);
         self.full_buf.clone()
     }
 
@@ -116,5 +109,30 @@ fn join_text(a: &str, b: &str) -> String {
         (true, false) => b.to_string(),
         (false, true) => a.to_string(),
         (false, false) => format!("{} {}", a, b),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TranscriptStabilizer;
+
+    #[test]
+    fn preserves_finalized_phrase_across_updates() {
+        let mut s = TranscriptStabilizer::new();
+        s.update("hello world");
+        s.finalize_phrase();
+        s.update("next phrase");
+        assert!(s.full().starts_with("hello world"));
+        assert!(s.full().contains("next"));
+    }
+
+    #[test]
+    fn does_not_emit_bracket_garbage_on_empty_decode() {
+        let mut s = TranscriptStabilizer::new();
+        s.update("[[ [[");
+        let first = s.full();
+        s.update("");
+        assert_eq!(first, "[[ [[");
+        assert_eq!(s.full(), "[[ [[");
     }
 }

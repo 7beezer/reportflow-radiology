@@ -2,14 +2,17 @@
 
 # compiled output
 dist
+build
 tmp
 out-tsc
 *.tsbuildinfo
+.tsbuildinfo
 .expo
 .expo-shared
 
 # dependencies
 node_modules
+node_modules/
 
 # IDEs and editors
 /.idea
@@ -31,11 +34,14 @@ node_modules
 /.sass-cache
 /connect.lock
 /coverage
+coverage/
 /libpeerconnection.log
 npm-debug.log
 yarn-error.log
 testem.log
 /typings
+.specstory/
+.cursorindexingignore
 
 # System Files
 .DS_Store
@@ -49,6 +55,7 @@ Thumbs.db
 .local/
 
 # Rust / Tauri
+target/
 artifacts/reportflow/src-tauri/target/
 artifacts/reportflow/src-tauri/gen/
 
@@ -59,3 +66,8 @@ artifacts/reportflow/dist/
 .env
 .env.local
 .env*.local
+
+# MedASR ONNX model files (~420 MB) - populated by scripts/fetch-medasr-model.ps1 before build
+artifacts/reportflow/src-tauri/resources/medasr/model.onnx
+artifacts/reportflow/src-tauri/resources/medasr/model.onnx.data
+artifacts/reportflow/src-tauri/resources/medasr/tokens.txt

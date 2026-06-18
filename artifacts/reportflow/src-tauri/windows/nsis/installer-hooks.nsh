@@ -12,6 +12,9 @@
     ; Remove user data directories for a fresh start
     RMDir /r "$APPDATA\ReportFlow"
     RMDir /r "$HOME\.reportflow"
+    ; HuggingFace cache from legacy download flow — must be removed so bundled
+    ; model install runs correctly on a clean install.
+    RMDir /r "$HOME\.cache\huggingface"
     skipCleanInstall:
 !macroend
 
@@ -35,5 +38,6 @@
 
     RMDir /r "$APPDATA\ReportFlow"
     RMDir /r "$HOME\.reportflow"
+    RMDir /r "$HOME\.cache\huggingface"
     skipDataRemoval:
 !macroend

@@ -8,6 +8,7 @@ use std::sync::{Mutex, OnceLock};
 use rusqlite::Connection;
 
 use dictation::DictationHandle;
+use tauri::Manager;
 
 pub struct AppState {
     pub db: Mutex<Connection>,
@@ -24,6 +25,18 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            // Install bundled voice model on first launch (no download required).
+            if !medasr::is_model_downloaded() {
+                if let Ok(resource_dir) = app.path().resource_dir() {
+                    let bundled = medasr::bundled_model_dir(&resource_dir);
+                    if medasr::is_dir_complete(&bundled) {
+                        let _ = medasr::install_model_from(&bundled);
+                    }
+                }
+            }
+            Ok(())
+        })
         .manage(AppState {
             db: Mutex::new(conn),
             dictation: Mutex::new(None),
@@ -58,6 +71,7 @@ pub fn run() {
             commands::medasr_cmd::start_dictation,
             commands::medasr_cmd::stop_dictation,
             commands::medasr_cmd::transcribe_audio,
+            commands::medasr_cmd::ensure_medasr_model,
             commands::medasr_cmd::download_medasr_model,
             commands::medasr_cmd::medasr_model_ready,
             commands::medasr_cmd::list_input_devices,

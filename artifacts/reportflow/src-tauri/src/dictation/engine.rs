@@ -207,9 +207,9 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
 
         // 3. Send all accumulated audio for decode if interval elapsed
         if last_decode.elapsed() >= Duration::from_millis(DECODE_INTERVAL_MS) {
-            // Check: we need speech detected AND enough audio accumulated
+            // Decode whenever enough audio has accumulated — don't gate on VAD.
+            // VAD is only used for phrase-boundary finalization.
             let should_send = {
-                let had_speech = shared.had_speech.load(Ordering::SeqCst);
                 let ring = match shared.ring.lock() {
                     Ok(r) => r,
                     Err(_) => {
@@ -217,7 +217,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
                         continue;
                     }
                 };
-                had_speech && ring.len() >= min_samples
+                ring.len() >= min_samples
             };
 
             if should_send {

@@ -1,4 +1,6 @@
-use std::path::PathBuf;
+use std::fs;
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -86,8 +88,84 @@ pub fn tokens_path() -> PathBuf {
     model_dir().join("tokens.txt")
 }
 
+pub fn onnx_data_path() -> PathBuf {
+    onnx_data_path_from(&model_dir())
+}
+
+const MODEL_FILES: &[&str] = &["model.onnx", "model.onnx.data", "tokens.txt"];
+
+pub fn is_dir_complete(dir: &Path) -> bool {
+    onnx_model_path_from(dir).exists()
+        && onnx_data_path_from(dir).exists()
+        && tokens_path_from(dir).exists()
+}
+
+fn onnx_model_path_from(dir: &Path) -> PathBuf {
+    dir.join("model.onnx")
+}
+
+fn onnx_data_path_from(dir: &Path) -> PathBuf {
+    dir.join("model.onnx.data")
+}
+
+fn tokens_path_from(dir: &Path) -> PathBuf {
+    dir.join("tokens.txt")
+}
+
 pub fn is_model_downloaded() -> bool {
-    onnx_model_path().exists() && model_dir().join("model.onnx.data").exists() && tokens_path().exists()
+    is_dir_complete(&model_dir())
+}
+
+/// Locate the bundled model directory shipped inside the app resources.
+pub fn bundled_model_dir(resource_dir: &Path) -> PathBuf {
+    resource_dir.join("medasr")
+}
+
+/// Copy bundled model files into the user model directory (first-run setup).
+pub fn install_model_from(source: &Path) -> Result<(), String> {
+    if !is_dir_complete(source) {
+        return Err(format!(
+            "Bundled voice model is incomplete at {}",
+            source.display()
+        ));
+    }
+
+    let dest = model_dir();
+    fs::create_dir_all(&dest).map_err(|e| format!("Failed to create model directory: {}", e))?;
+
+    for name in MODEL_FILES {
+        let from = source.join(name);
+        let to = dest.join(name);
+        if to.exists() {
+            if let (Ok(src_meta), Ok(dst_meta)) = (from.metadata(), to.metadata()) {
+                if src_meta.len() == dst_meta.len() {
+                    continue;
+                }
+            }
+        }
+        copy_file_with_progress(&from, &to)?;
+    }
+
+    Ok(())
+}
+
+fn copy_file_with_progress(from: &Path, to: &Path) -> Result<(), String> {
+    let mut src =
+        fs::File::open(from).map_err(|e| format!("Failed to open {}: {}", from.display(), e))?;
+    let mut dst = fs::File::create(to)
+        .map_err(|e| format!("Failed to create {}: {}", to.display(), e))?;
+    let mut buf = vec![0u8; 1024 * 1024];
+    loop {
+        let n = src
+            .read(&mut buf)
+            .map_err(|e| format!("Failed to read {}: {}", from.display(), e))?;
+        if n == 0 {
+            break;
+        }
+        dst.write_all(&buf[..n])
+            .map_err(|e| format!("Failed to write {}: {}", to.display(), e))?;
+    }
+    Ok(())
 }
 
 // ── Worker lifecycle ──────────────────────────────────────────────────────────
@@ -159,6 +237,12 @@ fn load_model() -> Result<MedasrModel, String> {
         return Err(format!(
             "MedASR model not found at {}. Download it first.",
             model_path.display()
+        ));
+    }
+    if !onnx_data_path().exists() {
+        return Err(format!(
+            "MedASR model weights not found at {}. Reinstall the application.",
+            onnx_data_path().display()
         ));
     }
     if !tok_path.exists() {
@@ -416,18 +500,19 @@ fn ctc_greedy_decode(
             }
         }
 
-        // Skip blank and repeated tokens
+        // Skip blank, special, and repeated tokens
         if best_id != blank_id && best_id != last_token_id {
             if best_id < vocab.len() {
                 let token = &vocab[best_id];
-                if token.starts_with('\u{2581}') {
-                    let word = &token[3..];
-                    if !word.is_empty() && !result.is_empty() {
+                if should_skip_token(token) {
+                    last_token_id = best_id;
+                    continue;
+                }
+                if let Some(word) = decode_piece(token) {
+                    if !word.is_empty() && !result.is_empty() && token.starts_with('\u{2581}') {
                         result.push(' ');
                     }
                     result.push_str(word);
-                } else {
-                    result.push_str(token);
                 }
             }
         }
@@ -436,4 +521,48 @@ fn ctc_greedy_decode(
 
     let text = result.trim().to_string();
     text.trim_end_matches("</s>").trim().to_string()
+}
+
+fn should_skip_token(token: &str) -> bool {
+    token.is_empty()
+        || matches!(
+            token,
+            "<epsilon>" | "<s>" | "</s>" | "<unk>" | "[" | "]" | "{" | "}" | "(" | ")"
+        )
+        || token.starts_with("<extra_id_")
+        || token == "▁["
+        || token == "▁]"
+        || token == "▁{"
+        || token == "▁}"
+}
+
+fn decode_piece(token: &str) -> Option<&str> {
+    if token.starts_with('\u{2581}') {
+        let word = token.split_at(3).1;
+        if word.is_empty() {
+            None
+        } else {
+            Some(word)
+        }
+    } else {
+        Some(token)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silence_does_not_decode_to_brackets() {
+        if !is_model_downloaded() {
+            eprintln!("Model not installed — skipping");
+            return;
+        }
+        ensure_worker(&model_dir().to_string_lossy().to_string()).expect("worker");
+        let pcm = vec![0.0f32; 16000];
+        let text = transcribe(pcm, None).expect("transcribe");
+        eprintln!("Silence: {:?}", text);
+        assert!(!text.contains('['), "got bracket garbage: {}", text);
+    }
 }

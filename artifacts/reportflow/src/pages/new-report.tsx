@@ -16,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 
-  const MODALITIES = ["Radiology", "Mammography", "Nuclear Medicine", "Minimal", "General", "Other"] as const;
+  const MODALITIES = ["General", "Mammography", "Nuclear Medicine"] as const;
 type Modality = typeof MODALITIES[number];
 
 const formSchema = z.object({
@@ -49,7 +49,7 @@ export default function NewReport() {
       patientName: "",
       patientId: "",
       studyType: "",
-      modality: "CT" as Modality,
+      modality: "General" as Modality,
       studyDate: format(new Date(), "yyyy-MM-dd"),
       templateId: null,
     },

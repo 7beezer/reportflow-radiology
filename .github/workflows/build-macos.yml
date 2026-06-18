@@ -47,6 +47,10 @@ jobs:
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Prepare bundled MedASR model
+        shell: pwsh
+        run: ./scripts/fetch-medasr-model.ps1
+
       - name: Build Tauri app (release)
         if: startsWith(github.ref, 'refs/tags/')
         uses: tauri-apps/tauri-action@v0

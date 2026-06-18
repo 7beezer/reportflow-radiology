@@ -3,7 +3,7 @@ import { useParams, useLocation, Link } from "wouter";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   getReport, updateReport, structureReport, finalizeReport, isTauri,
-  checkMedasrModelReady, downloadMedasrModel, getTemplates, getSettings,
+  checkMedasrModelReady, ensureMedasrModel, getTemplates, getSettings,
 } from "@/lib/backend";
 import { MedasrRecorder, WebSpeechRecorder, canUseMedasr } from "@/lib/whisper";
 import { buildTemplateSkeletonHtml } from "@/lib/template-utils";
@@ -196,8 +196,7 @@ export default function Workspace() {
   const [retryCountdown, setRetryCountdown] = useState<number | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const [whisperReady, setWhisperReady] = useState(false);
-  const [whisperDownloading, setWhisperDownloading] = useState(false);
-  const [whisperDownloadPercent, setWhisperDownloadPercent] = useState<number | null>(null);
+  const [voiceSettingUp, setVoiceSettingUp] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
   const [activeTemplateId, setActiveTemplateId] = useState<number | null>(null);
   const [structuredTemplateId, setStructuredTemplateId] = useState<number | null>(null);
@@ -315,7 +314,18 @@ export default function Workspace() {
   }, [isStructured, editor]);
 
   useEffect(() => {
-    if (canUseMedasr()) checkMedasrModelReady().then(setWhisperReady);
+    if (!canUseMedasr()) return;
+    checkMedasrModelReady().then((ready) => {
+      if (ready) {
+        setWhisperReady(true);
+        return;
+      }
+      setVoiceSettingUp(true);
+      ensureMedasrModel()
+        .then(() => setWhisperReady(true))
+        .catch(() => toast.error("Voice engine setup failed — restart the app"))
+        .finally(() => setVoiceSettingUp(false));
+    });
   }, []);
 
   const autoSaveDictation = useCallback((text: string) => {
@@ -334,26 +344,16 @@ export default function Workspace() {
     });
   }, [autoSaveDictation]);
 
-  const handleDownloadModel = async () => {
-    setWhisperDownloading(true);
-    setWhisperDownloadPercent(0);
-    let unlistenFn: (() => void) | undefined;
+  const handleEnsureVoiceEngine = async () => {
+    setVoiceSettingUp(true);
     try {
-      if (isTauri()) {
-        const { listen } = await import("@tauri-apps/api/event");
-        unlistenFn = await listen<{ downloaded: number; total: number; percent: number }>(
-          "medasr-download-progress",
-          (evt) => { setWhisperDownloadPercent(Math.round(evt.payload.percent)); }
-        );
-      }
-      await downloadMedasrModel();
+      await ensureMedasrModel();
       setWhisperReady(true);
       toast.success("Voice engine ready — dictation enabled");
-    } catch { toast.error("Failed to set up voice engine"); }
-    finally {
-      unlistenFn?.();
-      setWhisperDownloading(false);
-      setWhisperDownloadPercent(null);
+    } catch {
+      toast.error("Failed to set up voice engine");
+    } finally {
+      setVoiceSettingUp(false);
     }
   };
 
@@ -375,7 +375,7 @@ export default function Workspace() {
     if (canUseMedasr()) {
       if (!whisperReady) {
         toast.info("Setting up the voice engine…");
-        handleDownloadModel();
+        handleEnsureVoiceEngine();
         return;
       }
       if (isRecording) {
@@ -629,12 +629,10 @@ export default function Workspace() {
           <div className="flex items-center justify-between px-4 py-2.5 border-b bg-card/50 shrink-0">
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium">Raw Dictation</span>
-              {whisperDownloading && (
+              {voiceSettingUp && (
                 <span className="text-xs text-muted-foreground flex items-center gap-1">
                   <Loader2 className="h-3 w-3 animate-spin" />
-                  {whisperDownloadPercent != null && whisperDownloadPercent > 0
-                    ? `Downloading model… ${whisperDownloadPercent}%`
-                    : "Setting up voice engine…"}
+                  Setting up voice engine…
                 </span>
               )}
             </div>
@@ -647,7 +645,7 @@ export default function Workspace() {
               )}
               <Button
                 variant={isRecording ? "destructive" : "outline"} size="sm"
-                onClick={toggleMic} disabled={whisperDownloading}
+                onClick={toggleMic} disabled={voiceSettingUp}
                 className={cn("h-8 gap-1.5 transition-all", isRecording && "shadow-sm ring-1 ring-red-400/40")}>
                 {isRecording ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
                 <span className="text-xs">{micLabel}</span>

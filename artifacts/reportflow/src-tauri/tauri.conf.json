@@ -47,6 +47,9 @@
         "installMode": "both",
         "displayLanguageSelector": false
       }
+    },
+    "resources": {
+      "resources/medasr/": "medasr/"
     }
   }
 }

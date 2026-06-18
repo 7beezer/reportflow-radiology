@@ -277,9 +277,13 @@ export async function checkMedasrModelReady(): Promise<boolean> {
   return invoke<boolean>("medasr_model_ready");
 }
 
+export async function ensureMedasrModel(): Promise<string> {
+  if (!isTauri()) throw new Error("Voice engine setup requires the desktop app.");
+  return invoke<string>("ensure_medasr_model");
+}
+
 export async function downloadMedasrModel(): Promise<string> {
-  if (!isTauri()) throw new Error("Voice engine download requires the desktop app.");
-  return invoke<string>("download_medasr_model");
+  return ensureMedasrModel();
 }
 
 export async function listInputDevices(): Promise<string[]> {
