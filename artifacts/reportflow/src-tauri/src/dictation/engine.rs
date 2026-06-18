@@ -136,7 +136,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
     });
 
     // Open microphone — use specified device or fall back to system default
-    let stream = match open_microphone(Arc::clone(&shared), device_name.as_deref(), app.clone()) {
+    let stream = match open_microphone(Arc::clone(&shared), device_name.as_deref()) {
         Ok(s) => s,
         Err(err) => {
             let _ = app.emit("dictation-error", err);
@@ -148,7 +148,6 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
         let _ = app.emit("dictation-error", "Failed to start microphone stream");
         return;
     }
-    let _ = app.emit("dictation-debug", "Microphone stream started successfully");
 
     // Spawn inference thread.
     // Channel capacity = 1: at most 1 pending request while inference runs.
@@ -180,7 +179,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
                     if let Ok(mut errors) = shared.consecutive_errors.lock() {
                         *errors = 0;
                     }
-            if let Ok(mut stabilizer) = shared.stabilizer.lock() {
+                    if let Ok(mut stabilizer) = shared.stabilizer.lock() {
                         let update = stabilizer.update(result.text.trim());
                         emit_update(
                             &app,
@@ -208,7 +207,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
 
         // 3. Send all accumulated audio for decode if interval elapsed
         if last_decode.elapsed() >= Duration::from_millis(DECODE_INTERVAL_MS) {
-            // Check: we need speech detected speech AND enough audio accumulated
+            // Check: we need speech detected AND enough audio accumulated
             let should_send = {
                 let had_speech = shared.had_speech.load(Ordering::SeqCst);
                 let ring = match shared.ring.lock() {
@@ -218,20 +217,18 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
                         continue;
                     }
                 };
-                let ring_len = ring.len();
-                let _ = app.emit("dictation-debug", format!("VAD check: had_speech={}, ring_len={}, min_samples={}", had_speech, ring_len, min_samples));
-                had_speech && ring_len >= min_samples
+                had_speech && ring.len() >= min_samples
             };
 
             if should_send {
                 // Grab ALL accumulated audio (up to MAX_DECODE_SECONDS).
+                // The model always sees complete words — no boundary artifacts.
                 let pcm_len = {
                     let ring = shared.ring.lock().unwrap_or_else(|e| e.into_inner());
                     ring.last_n_into(max_decode_samples, &mut pcm_buf)
                 };
-                let _ = app.emit("dictation-debug", format!("Sending decode request: {} samples ({:.1}s)", pcm_len, pcm_len as f32 / 16000.0));
 
-                // Show "processing" indicator only if no recent text
+                // Show "processing" indicator only if we don't have recent text
                 let show_processing = !last_decode_succeeded;
                 if show_processing {
                     emit_update(
@@ -243,14 +240,13 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
                     );
                 }
 
-                // Non-blocking send: if inference busy, skip this cycle.
+                // Non-blocking send: if inference is still busy (channel full), skip this cycle.
+                // The next cycle will send an updated (longer) audio buffer.
                 if pcm_len >= min_samples
                     && audio_tx.try_send(InferenceRequest { pcm: pcm_buf[..pcm_len].to_vec() }).is_ok()
                 {
                     last_decode = Instant::now();
                     last_decode_succeeded = false;
-                } else {
-                    let _ = app.emit("dictation-debug", "Inference channel full, skipping decode cycle");
                 }
             }
         }
@@ -315,7 +311,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
 
 // ── Microphone setup ──────────────────────────────────────────────────────────
 
-    fn open_microphone(shared: Arc<SharedState>, device_name: Option<&str>, app: AppHandle) -> Result<Stream, String> {
+fn open_microphone(shared: Arc<SharedState>, device_name: Option<&str>) -> Result<Stream, String> {
     let host = cpal::default_host();
 
     let device = if let Some(name) = device_name {
@@ -344,7 +340,6 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
         SampleFormat::F32 => {
             let rate = config.sample_rate.0;
             let shared_capture = Arc::clone(&shared);
-            let app_capture = app.clone();
             // Pre-allocate resample output buffer (reused across callbacks)
             let max_out = (4800 * (TARGET_SAMPLE_RATE as f64 / rate as f64).ceil() as usize).max(256);
             let mut resample_buf: Vec<f32> = vec![0.0; max_out];
@@ -353,7 +348,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
                     &config,
                     move |data: &[f32], _| {
                         let n = resample_into(data, rate, TARGET_SAMPLE_RATE, &mut resample_buf);
-                        on_audio(&shared_capture, &resample_buf[..n], &app_capture);
+                        on_audio(&shared_capture, &resample_buf[..n]);
                     },
                     |err| eprintln!("Microphone stream error: {}", err),
                     None,
@@ -363,7 +358,6 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
         SampleFormat::I16 => {
             let rate = config.sample_rate.0;
             let shared_capture = Arc::clone(&shared);
-            let app_capture = app.clone();
             // Pre-allocate resample output buffer (reused across callbacks)
             let max_out = (4800 * (TARGET_SAMPLE_RATE as f64 / rate as f64).ceil() as usize).max(256);
             let mut resample_buf: Vec<f32> = vec![0.0; max_out];
@@ -384,7 +378,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
                             let s1 = data[i1] as f32 / i16::MAX as f32;
                             resample_buf[i] = s0 * (1.0 - t) + s1 * t;
                         }
-                        on_audio(&shared_capture, &resample_buf[..out_len], &app_capture);
+                        on_audio(&shared_capture, &resample_buf[..out_len]);
                     },
                     |err| eprintln!("Microphone stream error: {}", err),
                     None,
@@ -394,7 +388,6 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
         SampleFormat::U16 => {
             let rate = config.sample_rate.0;
             let shared_capture = Arc::clone(&shared);
-            let app_capture = app.clone();
             // Pre-allocate resample output buffer (reused across callbacks)
             let max_out = (4800 * (TARGET_SAMPLE_RATE as f64 / rate as f64).ceil() as usize).max(256);
             let mut resample_buf: Vec<f32> = vec![0.0; max_out];
@@ -415,7 +408,7 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
                             let s1 = (data[i1] as f32 / u16::MAX as f32) * 2.0 - 1.0;
                             resample_buf[i] = s0 * (1.0 - t) + s1 * t;
                         }
-                        on_audio(&shared_capture, &resample_buf[..out_len], &app_capture);
+                        on_audio(&shared_capture, &resample_buf[..out_len]);
                     },
                     |err| eprintln!("Microphone stream error: {}", err),
                     None,
@@ -426,44 +419,36 @@ fn dictation_thread(app: AppHandle, stop_rx: Receiver<()>, device_name: Option<S
     }
 }
 
-    fn on_audio(shared: &SharedState, pcm: &[f32], app: &AppHandle) {
-        if let Ok(mut ring) = shared.ring.lock() {
-            ring.push(pcm);
-        }
-        if let Ok(mut vad) = shared.vad.lock() {
-            let result = vad.process(pcm);
-            if let Ok(mut stabilizer) = shared.stabilizer.lock() {
-                // Debug: log VAD state
-                let _ = app.emit("dictation-debug", format!(
-                    "VAD: is_speech={}, phrase_ended={}, had_speech={}", 
-                    result.is_speech, result.phrase_ended, shared.had_speech.load(Ordering::SeqCst)
-                ));
-            }
-            if result.is_speech {
-                // On first speech detection, flush pre-buffer into the ring buffer
-                if !shared.had_speech.load(Ordering::SeqCst) {
-                    let _ = app.emit("dictation-debug", "First speech detected - flushing pre-buffer");
-                    let mut pre_buf = shared.vad_pre_buf.lock().unwrap_or_else(|e| e.into_inner());
-                    pre_buf.clear();
-                    vad.flush_pre_buffer_into(&mut pre_buf);
-                    if !pre_buf.is_empty() {
-                        if let Ok(mut ring) = shared.ring.lock() {
-                            ring.push(&pre_buf);
-                            let _ = app.emit("dictation-debug", format!("Flushed {} samples from pre-buffer", pre_buf.len()));
-                        }
+fn on_audio(shared: &SharedState, pcm: &[f32]) {
+    if let Ok(mut ring) = shared.ring.lock() {
+        ring.push(pcm);
+    }
+    if let Ok(mut vad) = shared.vad.lock() {
+        let result = vad.process(pcm);
+        if result.is_speech {
+            // On first speech detection, flush pre-buffer into the ring buffer
+            // so word beginnings aren't lost.
+            if !shared.had_speech.load(Ordering::SeqCst) {
+                // Use reusable buffer to avoid per-speech Vec allocation
+                let mut pre_buf = shared.vad_pre_buf.lock().unwrap_or_else(|e| e.into_inner());
+                pre_buf.clear();
+                vad.flush_pre_buffer_into(&mut pre_buf);
+                if !pre_buf.is_empty() {
+                    if let Ok(mut ring) = shared.ring.lock() {
+                        ring.push(&pre_buf);
                     }
                 }
-                shared.had_speech.store(true, Ordering::SeqCst);
             }
-            if result.phrase_ended {
-                if let Ok(mut stabilizer) = shared.stabilizer.lock() {
-                    stabilizer.finalize_phrase();
-                }
-                shared.had_speech.store(false, Ordering::SeqCst);
-                let _ = app.emit("dictation-debug", "Phrase ended");
+            shared.had_speech.store(true, Ordering::SeqCst);
+        }
+        if result.phrase_ended {
+            if let Ok(mut stabilizer) = shared.stabilizer.lock() {
+                stabilizer.finalize_phrase();
             }
+            shared.had_speech.store(false, Ordering::SeqCst);
         }
     }
+}
 
 fn emit_update(app: &AppHandle, shared: &SharedState, full: &str, tentative: &str, processing: bool) {
     let payload = if full.is_empty() && tentative.is_empty() {

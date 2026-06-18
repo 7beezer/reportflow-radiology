@@ -24,7 +24,11 @@ const COMPLETE_KEY = "medasr-onboarding-complete";
 
 type Stage = "intro" | "downloading" | "done";
 
-interface Progress { downloaded: number; total: number; percent: number; phase?: string }
+interface Progress { downloaded: number; total: number; percent: number }
+
+function fmt(bytes: number) {
+  return (bytes / 1024 / 1024).toFixed(1) + " MB";
+}
 
 export function WhisperOnboardingDialog() {
   const [open, setOpen] = useState(false);
@@ -159,14 +163,20 @@ export function WhisperOnboardingDialog() {
 
             <div className="py-4 space-y-3">
               <div className="w-full bg-muted rounded-full h-2.5 overflow-hidden">
-                <div
-                  className="bg-primary h-2.5 rounded-full transition-all duration-500 ease-out"
-                  style={{ width: `${pct}%` }}
-                />
+                {hasTotal ? (
+                  <div
+                    className="bg-primary h-2.5 rounded-full transition-all duration-300 ease-out"
+                    style={{ width: `${pct}%` }}
+                  />
+                ) : (
+                  <div className="bg-primary h-2.5 rounded-full animate-pulse" style={{ width: "60%" }} />
+                )}
               </div>
               <div className="flex justify-between text-xs text-muted-foreground font-mono tabular-nums">
-                <span>{progress?.phase || "Downloading…"}</span>
-                <span>{pct.toFixed(1)}%</span>
+                <span>{hasTotal ? `${pct.toFixed(1)}%` : "Downloading…"}</span>
+                {hasTotal && progress && (
+                  <span>{fmt(progress.downloaded)} / {fmt(progress.total)}</span>
+                )}
               </div>
             </div>
 
