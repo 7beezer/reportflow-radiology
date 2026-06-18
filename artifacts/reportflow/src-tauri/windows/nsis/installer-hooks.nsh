@@ -11,7 +11,10 @@
 
     ; Remove user data directories for a fresh start
     RMDir /r "$APPDATA\ReportFlow"
-    RMDir /r "$HOME\.reportflow"
+    RMDir /r "$USERPROFILE\.reportflow"
+    RMDir /r "$USERPROFILE\.cache\huggingface\hub\models--ysdede--medasr-onnx*"
+    RMDir /r "$USERPROFILE\.cache\huggingface\hub\models--google--medasr*"
+    RMDir /r "$USERPROFILE\.cache\huggingface\hub\models--csukuangfj--sherpa-onnx-medasr*"
     skipCleanInstall:
 !macroend
 
@@ -34,6 +37,9 @@
         IDNO skipDataRemoval
 
     RMDir /r "$APPDATA\ReportFlow"
-    RMDir /r "$HOME\.reportflow"
+    RMDir /r "$USERPROFILE\.reportflow"
+    RMDir /r "$USERPROFILE\.cache\huggingface\hub\models--ysdede--medasr-onnx*"
+    RMDir /r "$USERPROFILE\.cache\huggingface\hub\models--google--medasr*"
+    RMDir /r "$USERPROFILE\.cache\huggingface\hub\models--csukuangfj--sherpa-onnx-medasr*"
     skipDataRemoval:
 !macroend

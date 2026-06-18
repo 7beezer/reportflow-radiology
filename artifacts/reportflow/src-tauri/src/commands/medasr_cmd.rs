@@ -29,11 +29,12 @@ pub fn tokens_path() -> PathBuf {
     model_dir().join("tokens.txt")
 }
 
-#[derive(serde::Serialize, Clone)]
+#[derive(serde::Serialize, Clone, Debug)]
 pub struct DownloadProgress {
     pub downloaded: u64,
     pub total: u64,
     pub percent: f32,
+    pub phase: &'static str,
 }
 
 #[tauri::command]
@@ -53,28 +54,65 @@ pub async fn download_medasr_model(app: AppHandle) -> Result<String, String> {
                 downloaded: 0,
                 total: 0,
                 percent: 100.0,
+                phase: "Model already downloaded",
             },
         );
     } else {
         let api = Api::new().map_err(|e| format!("Failed to create HuggingFace API: {}", e))?;
 
+        // Estimated file sizes (bytes): tokens.txt=~6KB, model.onnx=~3MB, model.onnx.data=~400MB
+        const TOTAL_ESTIMATED: u64 = 403_000_000; // ~403 MB total
+        let mut downloaded_so_far: u64 = 0;
+
+        // Phase 1: tokens.txt (~6 KB)
         let _ = app.emit(
             "medasr-download-progress",
             DownloadProgress {
-                downloaded: 0,
-                total: 0,
+                downloaded: downloaded_so_far,
+                total: TOTAL_ESTIMATED,
                 percent: 0.0,
+                phase: "Downloading tokens.txt...",
             },
         );
+        download_with_progress(&api, "tokens.txt", &tok_file, &app).await?;
+        downloaded_so_far += 6_000;
 
-        download_with_progress(&api, "tokens.txt", &tok_file, &app)
-            .await?;
+        // Phase 2: model.onnx (~3 MB)
+        let _ = app.emit(
+            "medasr-download-progress",
+            DownloadProgress {
+                downloaded: downloaded_so_far,
+                total: TOTAL_ESTIMATED,
+                percent: ((downloaded_so_far as f32) / TOTAL_ESTIMATED as f32) * 100.0,
+                phase: "Downloading model.onnx (~3 MB)...",
+            },
+        );
+        download_with_progress(&api, "model.onnx", &model_file, &app).await?;
+        downloaded_so_far += 3_000_000;
 
-        download_with_progress(&api, "model.onnx", &model_file, &app)
-            .await?;
+        // Phase 3: model.onnx.data (~400 MB)
+        let _ = app.emit(
+            "medasr-download-progress",
+            DownloadProgress {
+                downloaded: downloaded_so_far,
+                total: TOTAL_ESTIMATED,
+                percent: ((downloaded_so_far as f32) / TOTAL_ESTIMATED as f32) * 100.0,
+                phase: "Downloading model.onnx.data (~400 MB)...",
+            },
+        );
+        download_with_progress(&api, "model.onnx.data", &data_file, &app).await?;
+        downloaded_so_far = TOTAL_ESTIMATED;
 
-        download_with_progress(&api, "model.onnx.data", &data_file, &app)
-            .await?;
+        // Complete
+        let _ = app.emit(
+            "medasr-download-progress",
+            DownloadProgress {
+                downloaded: TOTAL_ESTIMATED,
+                total: TOTAL_ESTIMATED,
+                percent: 100.0,
+                phase: "Download complete",
+            },
+        );
     }
 
     Ok(model_dir().to_string_lossy().to_string())
@@ -84,22 +122,13 @@ async fn download_with_progress(
     api: &hf_hub::api::tokio::Api,
     filename: &str,
     output_path: &std::path::Path,
-    app: &AppHandle,
+    _app: &AppHandle,
 ) -> Result<(), String> {
     if output_path.exists() {
         return Ok(());
     }
 
     let api_repo = api.model("ysdede/medasr-onnx".to_string());
-
-    let _ = app.emit(
-        "medasr-download-progress",
-        DownloadProgress {
-            downloaded: 0,
-            total: 0,
-            percent: 0.0,
-        },
-    );
 
     let cached_path = api_repo
         .get(filename)
@@ -108,15 +137,6 @@ async fn download_with_progress(
 
     std::fs::copy(&cached_path, output_path)
         .map_err(|e| format!("Failed to copy downloaded file: {}", e))?;
-
-    let _ = app.emit(
-        "medasr-download-progress",
-        DownloadProgress {
-            downloaded: 0,
-            total: 0,
-            percent: 100.0,
-        },
-    );
 
     Ok(())
 }
