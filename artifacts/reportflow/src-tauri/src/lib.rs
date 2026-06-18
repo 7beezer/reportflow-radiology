@@ -7,12 +7,10 @@ mod models;
 use std::sync::{Mutex, OnceLock};
 use rusqlite::Connection;
 
-use dictation::DictationHandle;
 use tauri::Manager;
 
 pub struct AppState {
     pub db: Mutex<Connection>,
-    pub dictation: Mutex<Option<DictationHandle>>,
     pub http_client: OnceLock<reqwest::Client>,
 }
 
@@ -39,7 +37,6 @@ pub fn run() {
         })
         .manage(AppState {
             db: Mutex::new(conn),
-            dictation: Mutex::new(None),
             http_client: OnceLock::new(),
         })
         .invoke_handler(tauri::generate_handler![
@@ -68,13 +65,11 @@ pub fn run() {
             // AI
             commands::ai::structure_report,
             // Voice / dictation
-            commands::medasr_cmd::start_dictation,
-            commands::medasr_cmd::stop_dictation,
+            commands::medasr_cmd::final_transcribe,
             commands::medasr_cmd::transcribe_audio,
             commands::medasr_cmd::ensure_medasr_model,
             commands::medasr_cmd::download_medasr_model,
             commands::medasr_cmd::medasr_model_ready,
-            commands::medasr_cmd::list_input_devices,
             commands::medasr_cmd::save_pdf_bytes,
         ])
         .run(tauri::generate_context!())

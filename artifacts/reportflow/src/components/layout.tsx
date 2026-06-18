@@ -11,7 +11,6 @@ import {
 import { cn } from "@/lib/utils";
 import { useHealthCheck } from "@workspace/api-client-react";
 import { isTauri } from "@/lib/backend";
-import { WhisperBanner } from "./whisper-banner";
 
 export function Sidebar() {
   const [location] = useLocation();
@@ -71,7 +70,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
     <div className="h-screen overflow-hidden bg-background flex">
       <Sidebar />
       <main className="lg:pl-64 flex-1 h-screen overflow-y-auto overscroll-y-contain min-w-0">
-        <WhisperBanner />
         {children}
       </main>
     </div>

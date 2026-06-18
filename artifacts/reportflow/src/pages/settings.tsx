@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
+import { cn } from "@/lib/utils";
+import { motion } from "framer-motion";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   getSettings, updateSettings, isTauri,
   saveSettingsImage, loadSettingsImage, deleteSettingsImage,
-  listInputDevices,
 } from "@/lib/backend";
+import { listAudioDevices } from "@/lib/whisper";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -16,7 +18,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { toast } from "sonner";
 import {
-  Save, Loader2, Eye, EyeOff, Upload, X, Pen, Trash2, Check,
+  Save, Loader2, Eye, EyeOff, Upload, X, Pen, Trash2, Check, Mic, Volume2,
 } from "lucide-react";
 import { HEADER_THEMES, type HeaderStyle } from "@/lib/pdf-export";
 import SignatureCanvas from "react-signature-canvas";
@@ -60,6 +62,14 @@ export default function Settings() {
   const [inputDevices, setInputDevices] = useState<string[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<string>("");
 
+  // Mic test
+  const [micTesting, setMicTesting] = useState(false);
+  const [micLevel, setMicLevel] = useState(0);
+  const micTestStreamRef = useRef<MediaStream | null>(null);
+  const micTestRecorderRef = useRef<MediaRecorder | null>(null);
+  const micTestChunksRef = useRef<Blob[]>([]);
+  const micTestAnimRef = useRef<number>(0);
+
   useEffect(() => {
     if (settings) {
       setClinicName(settings.clinicName ?? "");
@@ -73,10 +83,8 @@ export default function Settings() {
     if (storedStyle && storedStyle in HEADER_THEMES) setHeaderStyle(storedStyle);
     // Load images from filesystem (Tauri) or localStorage (web)
     loadImages();
-    // Enumerate audio input devices (Tauri only)
-    if (isTauri()) {
-      listInputDevices().then(setInputDevices).catch(() => {});
-    }
+    // Enumerate audio input devices (browser API)
+    listAudioDevices().then(devices => setInputDevices(devices.map(d => d.label || d.deviceId))).catch(() => {});
   }, [settings]);
 
   const loadImages = async () => {
@@ -197,6 +205,94 @@ export default function Settings() {
     sigCanvasRef.current?.clear();
     toast.success("Signature removed");
   };
+
+  // ── Mic test ────────────────────────────────────────────────────────────────
+
+  const stopMicTest = useCallback(() => {
+    cancelAnimationFrame(micTestAnimRef.current);
+    micTestAnimRef.current = 0;
+    micTestRecorderRef.current = null;
+    micTestChunksRef.current = [];
+    if (micTestStreamRef.current) {
+      micTestStreamRef.current.getTracks().forEach(t => t.stop());
+      micTestStreamRef.current = null;
+    }
+    setMicTesting(false);
+    setMicLevel(0);
+  }, []);
+
+  const startMicTest = useCallback(async () => {
+    try {
+      const deviceId = selectedDevice || undefined;
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+      });
+
+      micTestStreamRef.current = stream;
+      micTestChunksRef.current = [];
+
+      // Start recording
+      const recorder = new MediaRecorder(stream);
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) micTestChunksRef.current.push(e.data);
+      };
+      recorder.start();
+      micTestRecorderRef.current = recorder;
+
+      setMicTesting(true);
+
+      // Live level meter using AnalyserNode
+      const audioCtx = new AudioContext();
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 256;
+      source.connect(analyser);
+      const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+      const updateLevel = () => {
+        if (!micTesting) {
+          audioCtx.close();
+          return;
+        }
+        analyser.getByteTimeDomainData(dataArray);
+        let max = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          const v = Math.abs(dataArray[i] - 128) / 128;
+          if (v > max) max = v;
+        }
+        setMicLevel(max);
+        micTestAnimRef.current = requestAnimationFrame(updateLevel);
+      };
+      updateLevel();
+
+      toast.success("Microphone is working. Speak to see the level.");
+
+      // Auto-stop after 8 seconds
+      setTimeout(() => {
+        if (micTesting) stopMicTest();
+      }, 8000);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      toast.error(`Microphone test failed: ${msg}`);
+      stopMicTest();
+    }
+  }, [selectedDevice, micTesting, stopMicTest]);
+
+  const playMicTestBack = useCallback(() => {
+    if (micTestChunksRef.current.length === 0) {
+      toast.error("No audio recorded. Try the test again.");
+      return;
+    }
+    const blob = new Blob(micTestChunksRef.current, { type: 'audio/webm' });
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.play().then(() => {
+      toast.success("Playing back your recording.");
+    }).catch(() => {
+      toast.error("Could not play back audio.");
+    });
+    audio.onended = () => URL.revokeObjectURL(url);
+  }, []);
 
   if (isLoading) {
     return (
@@ -407,11 +503,7 @@ export default function Settings() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              {!isTauri() ? (
-                <p className="text-sm text-muted-foreground">
-                  Microphone selection is only available in the desktop app.
-                </p>
-              ) : inputDevices.length === 0 ? (
+              {inputDevices.length === 0 ? (
                 <p className="text-sm text-muted-foreground">
                   No microphones detected. Connect a microphone and reopen Settings.
                 </p>
@@ -444,6 +536,66 @@ export default function Settings() {
                       ? `Using: ${selectedDevice}`
                       : "Using system default microphone"}
                   </p>
+
+                  <Separator />
+
+                  {/* ── Mic test ──────────────────────────────────────────────── */}
+                  <div className="space-y-3">
+                    <Label>Test Microphone</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Verify your microphone is working before starting a dictation session.
+                    </p>
+                    <div className="flex items-center gap-3">
+                      {!micTesting ? (
+                        <Button variant="outline" size="sm" onClick={startMicTest}>
+                          <Mic className="h-3.5 w-3.5 mr-1.5" />
+                          Test Microphone
+                        </Button>
+                      ) : (
+                        <>
+                          <Button variant="destructive" size="sm" onClick={stopMicTest}>
+                            <X className="h-3.5 w-3.5 mr-1.5" />
+                            Stop Test
+                          </Button>
+                          <Button variant="outline" size="sm" onClick={playMicTestBack}
+                            disabled={micTestChunksRef.current.length === 0}>
+                            <Volume2 className="h-3.5 w-3.5 mr-1.5" />
+                            Play Back
+                          </Button>
+                        </>
+                      )}
+                    </div>
+
+                    {/* Level meter */}
+                    {micTesting && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">Input Level</span>
+                          <span className={cn(
+                            "font-mono tabular-nums",
+                            micLevel > 0.5 ? "text-green-600" : micLevel > 0.1 ? "text-amber-600" : "text-muted-foreground",
+                          )}>
+                            {Math.round(micLevel * 100)}%
+                          </span>
+                        </div>
+                        <div className="h-2 rounded-full bg-muted overflow-hidden">
+                          <motion.div
+                            className={cn(
+                              "h-full rounded-full transition-all duration-75",
+                              micLevel > 0.5 ? "bg-green-500" : micLevel > 0.1 ? "bg-amber-500" : "bg-primary/40",
+                            )}
+                            style={{ width: `${Math.min(micLevel * 100, 100)}%` }}
+                          />
+                        </div>
+                        {micLevel < 0.05 && (
+                          <p className="text-xs text-amber-600 flex items-center gap-1">
+                            <Mic className="h-3 w-3" />
+                            Speak into the microphone to see the level
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
             </CardContent>

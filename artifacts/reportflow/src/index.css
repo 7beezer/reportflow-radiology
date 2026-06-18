@@ -263,6 +263,16 @@
   }
 }
 
+/* Prevent HTML5 native drag from leaking webview URL in Tauri */
+* {
+  -webkit-user-drag: none;
+  user-drag: none;
+}
+input, textarea, [contenteditable] {
+  -webkit-user-drag: auto;
+  user-drag: auto;
+}
+
 /* Print styles for PDF export */
 @media print {
   .no-print { display: none !important; }

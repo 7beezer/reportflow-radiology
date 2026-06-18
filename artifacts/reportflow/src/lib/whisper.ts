@@ -1,13 +1,54 @@
 /**
- * Desktop dictation via Rust pipeline (cpal + MedASR ONNX) and Web Speech API fallback.
+ * Hybrid speech-to-text system:
+ * - Web Speech API → live transcription (real-time into the transcription field)
+ * - MediaRecorder  → full session audio capture → MedASR ONNX (post-STOP only)
  *
- * Tauri architecture (identical on macOS / Windows / Linux):
- *   cpal mic thread → ring buffer → VAD → inference thread → stabilizer → events → UI
+ * KEY ARCHITECTURE:
+ * - No VAD, no streaming inference, no WebSocket, no real-time backend
+ * - Web Speech API is the ONLY live transcription source
+ * - MedASR ONNX runs EXACTLY once per session after STOP
+ * - Sessions are independent with clean state reset
  */
 
-import { isTauri, startDictation, stopDictation } from "./backend";
+// ── Browser audio device enumeration ────────────────────────────────────────
 
-// ── Web Speech API fallback (browser only) ───────────────────────────────────
+export async function listAudioDevices(): Promise<MediaDeviceInfo[]> {
+  try {
+    await navigator.mediaDevices.getUserMedia({ audio: true });
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.filter(d => d.kind === 'audioinput');
+  } catch {
+    return [];
+  }
+}
+
+// ── Resample audio to 16kHz mono (for MedASR ONNX) ─────────────────────────
+
+export async function audioBlobToPcmF32(blob: Blob): Promise<Float32Array> {
+  const arrayBuffer = await blob.arrayBuffer();
+  const audioCtx = new AudioContext();
+  const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+  const channelData = audioBuffer.getChannelData(0);
+  if (audioBuffer.sampleRate === 16000) return channelData;
+  return resampleAudio(channelData, audioBuffer.sampleRate, 16000);
+}
+
+function resampleAudio(input: Float32Array, fromRate: number, toRate: number): Float32Array {
+  if (fromRate === toRate || input.length === 0) return input;
+  const ratio = toRate / fromRate;
+  const outLen = Math.ceil(input.length * ratio);
+  const output = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const srcIdx = i / ratio;
+    const i0 = Math.min(Math.floor(srcIdx), input.length - 1);
+    const i1 = Math.min(i0 + 1, input.length - 1);
+    const t = srcIdx - i0;
+    output[i] = input[i0] * (1 - t) + input[i1] * t;
+  }
+  return output;
+}
+
+// ── Web Speech API types ──────────────────────────────────────────────────────
 
 interface SpeechRecognitionEvent extends Event {
   resultIndex: number;
@@ -23,6 +64,7 @@ interface SpeechRecognitionInstance extends EventTarget {
   interimResults: boolean;
   lang: string;
   start(): void;
+  abort(): void;
   stop(): void;
   onstart: ((ev: Event) => void) | null;
   onend: ((ev: Event) => void) | null;
@@ -37,135 +79,194 @@ declare global {
   }
 }
 
-export type TranscriptCallback = (text: string, isFinal: boolean) => void;
+// ── WebSpeechRecorder ───────────────────────────────────────────────────────
+// Manages Web Speech API with continuous mode, auto-restart on end/error,
+// and complete transcript rebuilt from scratch on every result event.
+
+export type TranscriptCallback = (displayText: string, finalText: string) => void;
 export type ErrorCallback = (msg: string) => void;
-
-export interface MedasrCallbacks {
-  onTranscript: (full: string, tentative: string) => void;
-  onProcessing: (active: boolean) => void;
-  onError?: (msg: string) => void;
-}
-
-interface DictationUpdatePayload {
-  full: string;
-  tentative: string;
-  processing: boolean;
-}
-
-/** Rust-native streaming dictation — same pipeline on all desktop OSes. */
-export class MedasrRecorder {
-  private callbacks: MedasrCallbacks | null = null;
-  private unlistenUpdate: (() => void) | null = null;
-  private unlistenError: (() => void) | null = null;
-  private active = false;
-
-  async start(callbacks: MedasrCallbacks, deviceName?: string): Promise<void> {
-    this.callbacks = callbacks;
-    this.active = true;
-
-    const { listen } = await import("@tauri-apps/api/event");
-
-    this.unlistenUpdate = await listen<DictationUpdatePayload>(
-      "dictation-update",
-      (event) => {
-        if (!this.active || !this.callbacks) return;
-        const { full, tentative, processing } = event.payload;
-        this.callbacks.onTranscript(full, tentative);
-        this.callbacks.onProcessing(processing);
-      },
-    );
-
-    this.unlistenError = await listen<string>("dictation-error", (event) => {
-      if (!this.active || !this.callbacks) return;
-      this.callbacks.onError?.(event.payload);
-      if (event.payload.startsWith("Dictation stopped")) {
-        void this.cleanup();
-      }
-    });
-
-    await startDictation(deviceName);
-  }
-
-  /** Non-blocking stop — sends stop signal and returns immediately. */
-  async stop(): Promise<void> {
-    if (!this.active) return;
-    this.active = false;
-    // Fire-and-forget — don't await the thread join
-    stopDictation().catch(() => {});
-    await this.cleanup();
-  }
-
-  private async cleanup(): Promise<void> {
-    this.unlistenUpdate?.();
-    this.unlistenError?.();
-    this.unlistenUpdate = null;
-    this.unlistenError = null;
-    this.callbacks?.onProcessing(false);
-    this.callbacks = null;
-    this.active = false;
-  }
-
-  isRecording(): boolean {
-    return this.active;
-  }
-}
-
-// ── WebSpeechRecorder: Web Speech API (browser/web mode) ─────────────────────
 
 export class WebSpeechRecorder {
   private recognition: SpeechRecognitionInstance | null = null;
   private onTranscript: TranscriptCallback;
   private onError: ErrorCallback;
+  private active = false;
+  private restartTimer: ReturnType<typeof setTimeout> | null = null;
+  private currentFinal = '';
 
   constructor(onTranscript: TranscriptCallback, onError: ErrorCallback) {
     this.onTranscript = onTranscript;
     this.onError = onError;
   }
 
+  get isActive(): boolean {
+    return this.active;
+  }
+
+  get finalText(): string {
+    return this.currentFinal;
+  }
+
   start(): void {
-    const SpeechRecognition =
-      window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRecognition) {
-      this.onError(
-        "Voice input is not supported in this browser. Use Chrome or Edge.",
-      );
+    if (this.active) return;
+    this.active = true;
+    this.currentFinal = '';
+
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) {
+      this.onError('Speech recognition not supported in this browser.');
+      this.active = false;
       return;
     }
 
-    this.recognition = new SpeechRecognition();
-    this.recognition.continuous = true;
-    this.recognition.interimResults = true;
-    this.recognition.lang = "en-US";
+    this.createRecognition(SR);
+  }
 
-    this.recognition.onresult = (ev: SpeechRecognitionEvent) => {
-      let interim = "";
-      let final = "";
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const r = ev.results[i];
-        if (r.isFinal) final += r[0].transcript;
-        else interim += r[0].transcript;
+  private createRecognition(SR: new () => SpeechRecognitionInstance): void {
+    if (!this.active) return;
+
+    try {
+      const rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = 'en-US';
+
+      rec.onresult = (ev: SpeechRecognitionEvent) => {
+        if (!this.active) return;
+        let final = '';
+        let interim = '';
+        for (let i = 0; i < ev.results.length; i++) {
+          const r = ev.results[i];
+          if (r.isFinal) {
+            final += r[0].transcript;
+          } else {
+            interim += r[0].transcript;
+          }
+        }
+        this.currentFinal = final;
+        const display = interim ? `${final} ${interim}` : final;
+        this.onTranscript(display, final);
+      };
+
+      rec.onerror = (ev: SpeechRecognitionErrorEvent) => {
+        if (!this.active) return;
+        if (ev.error === 'not-allowed' || ev.error === 'audio-capture') {
+          this.onError(`Microphone access denied: ${ev.error}`);
+          this.active = false;
+          return;
+        }
+        this.scheduleRestart(SR);
+      };
+
+      rec.onend = () => {
+        if (!this.active) return;
+        this.scheduleRestart(SR);
+      };
+
+      rec.start();
+      this.recognition = rec;
+    } catch (err) {
+      this.onError(`Failed to start speech recognition: ${err}`);
+      this.active = false;
+    }
+  }
+
+  private scheduleRestart(SR: new () => SpeechRecognitionInstance): void {
+    if (!this.active) return;
+    if (this.restartTimer) clearTimeout(this.restartTimer);
+    this.restartTimer = setTimeout(() => {
+      if (this.active) {
+        this.createRecognition(SR);
       }
-      if (final) this.onTranscript(final, true);
-      else if (interim) this.onTranscript(interim, false);
-    };
-
-    this.recognition.onerror = (ev: SpeechRecognitionErrorEvent) => {
-      this.onError(`Speech recognition error: ${ev.error}`);
-    };
-
-    this.recognition.start();
+    }, 150);
   }
 
   stop(): void {
-    this.recognition?.stop();
+    this.active = false;
+    if (this.restartTimer) {
+      clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+    try {
+      this.recognition?.stop();
+    } catch { /* ignore - recognition might already be stopped */ }
+    try {
+      this.recognition?.abort();
+    } catch { /* ignore */ }
+    this.recognition = null;
+  }
+
+  reset(): void {
+    this.stop();
+    this.currentFinal = '';
   }
 }
 
-export function canUseMedasr(): boolean {
-  return isTauri();
+// ── AudioCapture ────────────────────────────────────────────────────────────
+// Uses MediaRecorder to capture the full dictation session audio.
+// Audio is sent to MedASR ONNX ONLY after STOP.
+
+export class AudioCapture {
+  private mediaRecorder: MediaRecorder | null = null;
+  private chunks: Blob[] = [];
+  private stream: MediaStream | null = null;
+
+  async start(deviceId?: string): Promise<void> {
+    const constraints: MediaStreamConstraints = {
+      audio: deviceId ? { deviceId: { exact: deviceId } } : true,
+    };
+    this.stream = await navigator.mediaDevices.getUserMedia(constraints);
+    this.chunks = [];
+    const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+      ? 'audio/webm;codecs=opus'
+      : 'audio/webm';
+    this.mediaRecorder = new MediaRecorder(this.stream, { mimeType });
+    this.mediaRecorder.ondataavailable = (e: BlobEvent) => {
+      if (e.data.size > 0) this.chunks.push(e.data);
+    };
+    this.mediaRecorder.start();
+  }
+
+  stop(): Promise<Blob> {
+    return new Promise((resolve, reject) => {
+      if (!this.mediaRecorder || !this.stream) {
+        reject(new Error('AudioCapture not started'));
+        return;
+      }
+
+      this.mediaRecorder.onstop = () => {
+        this.stream?.getTracks().forEach(t => t.stop());
+        this.stream = null;
+        const blob = new Blob(this.chunks, {
+          type: this.mediaRecorder?.mimeType || 'audio/webm',
+        });
+        this.chunks = [];
+        resolve(blob);
+      };
+
+      try {
+        if (this.mediaRecorder.state !== 'inactive') {
+          this.mediaRecorder.stop();
+        }
+      } catch (e) {
+        this.stream?.getTracks().forEach(t => t.stop());
+        this.stream = null;
+        reject(e);
+      }
+    });
+  }
+
+  cleanup(): void {
+    try {
+      if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+        this.mediaRecorder.stop();
+      }
+    } catch { /* ignore */ }
+    this.stream?.getTracks().forEach(t => t.stop());
+    this.stream = null;
+    this.mediaRecorder = null;
+    this.chunks = [];
+  }
 }
 
-/** Backwards compatibility alias */
-export const canUseWhisper = canUseMedasr;
-export const WhisperRecorder = MedasrRecorder;
-export type WhisperCallbacks = MedasrCallbacks;
+

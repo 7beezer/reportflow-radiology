@@ -28,7 +28,6 @@ tokio = { version = "1", features = ["full"] }
 uuid = { version = "1", features = ["v4"] }
 chrono = { version = "0.4", features = ["serde"] }
 anyhow = "1"
-cpal = "0.15"
 ort = "2.0.0-rc.12"
 ndarray = "0.17.2"
 rustfft = "6.4"

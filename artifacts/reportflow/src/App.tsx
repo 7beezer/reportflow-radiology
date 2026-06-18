@@ -6,7 +6,6 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Loader2 } from "lucide-react";
 import { AppLayout } from "@/components/layout";
-import { WhisperOnboardingDialog } from "@/components/whisper-onboarding-dialog";
 
 const NotFound  = lazy(() => import("@/pages/not-found"));
 const Dashboard = lazy(() => import("@/pages/dashboard"));
@@ -102,7 +101,6 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <TauriSetup />
-          <WhisperOnboardingDialog />
           <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
             <AppLayout>
               <Router />

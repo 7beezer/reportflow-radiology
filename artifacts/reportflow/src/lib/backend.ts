@@ -270,7 +270,7 @@ export async function updateSettings(data: Partial<Settings>): Promise<Settings>
   });
 }
 
-// ---------- Voice engine (Tauri-only; web falls back to Web Speech API) ----------
+// ---------- Voice engine (Tauri-only; ONNX batch inference after STOP) ----------
 
 export async function checkMedasrModelReady(): Promise<boolean> {
   if (!isTauri()) return false;
@@ -286,19 +286,13 @@ export async function downloadMedasrModel(): Promise<string> {
   return ensureMedasrModel();
 }
 
-export async function listInputDevices(): Promise<string[]> {
-  if (!isTauri()) return [];
-  return invoke<string[]>("list_input_devices");
-}
-
-export async function startDictation(deviceName?: string): Promise<void> {
-  if (!isTauri()) throw new Error("Local dictation requires the desktop app.");
-  return invoke<void>("start_dictation", { deviceName: deviceName ?? null });
-}
-
-export async function stopDictation(): Promise<void> {
-  if (!isTauri()) throw new Error("Local dictation requires the desktop app.");
-  return invoke<void>("stop_dictation");
+/**
+ * Final transcription — runs MedASR ONNX once on full audio PCM.
+ * Called ONLY after STOP. PCM must be mono f32 at 16kHz sample rate.
+ */
+export async function finalTranscribe(pcm: number[]): Promise<string> {
+  if (!isTauri()) throw new Error("Local transcription requires the desktop app.");
+  return invoke<string>("final_transcribe", { pcm });
 }
 
 export async function savePdfBytes(filename: string, bytes: number[]): Promise<boolean> {

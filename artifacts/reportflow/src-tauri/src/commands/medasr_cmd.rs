@@ -1,9 +1,8 @@
 use std::path::PathBuf;
 
-use cpal::traits::{DeviceTrait, HostTrait};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::dictation::DictationHandle;
+use crate::dictation;
 use crate::medasr;
 use crate::AppState;
 
@@ -30,7 +29,6 @@ pub struct DownloadProgress {
 }
 
 /// Install the bundled MedASR model into the user data directory.
-/// Called automatically on first launch; also exposed as a Tauri command.
 #[tauri::command]
 pub async fn ensure_medasr_model(app: AppHandle) -> Result<String, String> {
     if medasr::is_model_downloaded() {
@@ -80,7 +78,7 @@ pub async fn ensure_medasr_model(app: AppHandle) -> Result<String, String> {
     Ok(model_dir().to_string_lossy().to_string())
 }
 
-/// Backwards-compatible alias — installs bundled model instead of downloading.
+/// Backwards-compatible alias.
 #[tauri::command]
 pub async fn download_medasr_model(app: AppHandle) -> Result<String, String> {
     ensure_medasr_model(app).await
@@ -91,59 +89,29 @@ pub fn medasr_model_ready() -> bool {
     medasr::is_model_downloaded()
 }
 
+/// Final transcription: takes full audio PCM (f32, 16kHz mono),
+/// runs MedASR ONNX once, returns corrected transcript.
+/// This is the ONLY dictation endpoint — used after STOP.
 #[tauri::command]
-pub fn list_input_devices() -> Result<Vec<String>, String> {
-    let host = cpal::default_host();
-    let devices = host
-        .input_devices()
-        .map_err(|e| format!("Failed to enumerate input devices: {}", e))?;
-    let names: Vec<String> = devices.filter_map(|d| d.name().ok()).collect();
-    Ok(names)
-}
-
-#[tauri::command]
-pub async fn start_dictation(
+pub async fn final_transcribe(
+    pcm: Vec<f32>,
     app: AppHandle,
-    state: State<'_, AppState>,
-    device_name: Option<String>,
-) -> Result<(), String> {
-    if !medasr::is_model_downloaded() {
-        ensure_medasr_model(app.clone()).await?;
-    }
-
+    _state: State<'_, AppState>,
+) -> Result<String, String> {
     let model_path = model_dir().to_string_lossy().to_string();
-    medasr::ensure_worker(&model_path)?;
 
-    let mut slot = state
-        .dictation
-        .lock()
-        .map_err(|e| format!("Dictation lock poisoned: {}", e))?;
-
-    if slot.is_some() {
-        return Err("Dictation is already active".to_string());
+    if medasr::is_model_downloaded() {
+        // already ready
+    } else {
+        ensure_medasr_model(app).await?;
     }
 
-    let session = DictationHandle::start(app, model_path, device_name)?;
-    *slot = Some(session);
-    Ok(())
+    tokio::task::spawn_blocking(move || dictation::final_transcribe(pcm, model_path))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-pub async fn stop_dictation(state: State<'_, AppState>) -> Result<(), String> {
-    let session = {
-        let mut slot = state
-            .dictation
-            .lock()
-            .map_err(|e| format!("Dictation lock poisoned: {}", e))?;
-        slot.take()
-    };
-
-    if let Some(session) = session {
-        session.stop();
-    }
-    Ok(())
-}
-
+/// Backwards-compatible alias for transcribe_audio — kept for any existing callers.
 #[tauri::command]
 pub async fn transcribe_audio(
     pcm: Vec<f32>,
@@ -152,12 +120,14 @@ pub async fn transcribe_audio(
     app: AppHandle,
     _state: State<'_, AppState>,
 ) -> Result<String, String> {
+    let model_path = model_dir().to_string_lossy().to_string();
+
     if !medasr::is_model_downloaded() {
         ensure_medasr_model(app).await?;
     }
 
-    let model_path = model_dir().to_string_lossy().to_string();
     medasr::ensure_worker(&model_path)?;
+
     tokio::task::spawn_blocking(move || medasr::transcribe(pcm, prompt))
         .await
         .map_err(|e| e.to_string())?

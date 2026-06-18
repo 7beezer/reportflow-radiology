@@ -129,10 +129,16 @@ const C = {
 
 const PAGE_PAD = 36;
 
+// Match heading sizes to web view (text-sm = 14px ≈ 10.5pt at 96dpi, using ~11pt for PDF)
+const H2_SIZE = 11;
+const H2_LS = 0.8;
+const H3_SIZE = 10;
+const BODY_SIZE = 10;
+
 const S = StyleSheet.create({
   page: {
-    fontFamily: "Helvetica",
-    fontSize: 10,
+    fontFamily: "Times-Roman",
+    fontSize: BODY_SIZE,
     color: C.text,
     backgroundColor: "#ffffff",
     paddingHorizontal: PAGE_PAD,
@@ -158,54 +164,56 @@ const S = StyleSheet.create({
     marginRight: -PAGE_PAD,
     marginTop: -PAGE_PAD,
   },
-  headerTitle: { fontSize: 16, fontWeight: "bold", letterSpacing: 0.5 },
-  headerSubtitle: { fontSize: 10, marginTop: 2 },
+  headerTitle: { fontSize: 16, fontWeight: "bold", letterSpacing: 0.5, fontFamily: "Helvetica" },
+  headerSubtitle: { fontSize: BODY_SIZE, marginTop: 2, fontFamily: "Helvetica" },
   headerBadge: { borderRadius: 4, paddingHorizontal: 8, paddingVertical: 3, marginTop: 2 },
   headerBadgeText: { fontSize: 9, textTransform: "uppercase", letterSpacing: 0.5 },
-  body: { paddingTop: 24 },
+  body: { paddingTop: 20 },
   patientGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
-    marginBottom: 20,
+    marginBottom: 16,
     borderBottomWidth: 1,
     borderBottomColor: C.border,
-    paddingBottom: 16,
+    paddingBottom: 12,
   },
-  patientCell: { width: "50%", marginBottom: 10 },
-  cellLabel: { fontSize: 8, color: C.muted, textTransform: "uppercase", letterSpacing: 0.8, marginBottom: 2 },
-  cellValue: { fontSize: 10, fontWeight: "bold", color: C.text },
-  section: { marginBottom: 16 },
+  patientCell: { width: "50%", marginBottom: 8 },
+  cellLabel: { fontSize: 7.5, color: C.muted, textTransform: "uppercase", letterSpacing: 0.6, marginBottom: 2, fontFamily: "Helvetica" },
+  cellValue: { fontSize: BODY_SIZE, fontWeight: "bold", color: C.text, fontFamily: "Helvetica" },
+  section: { marginBottom: 14 },
   sectionTitle: {
-    fontSize: 8,
+    fontSize: H2_SIZE,
     color: C.sectionTitle,
     textTransform: "uppercase",
-    letterSpacing: 1.2,
+    letterSpacing: H2_LS,
     fontWeight: "bold",
-    marginBottom: 5,
-    paddingBottom: 4,
+    fontFamily: "Helvetica",
+    marginBottom: 4,
+    paddingBottom: 3,
     borderBottomWidth: 1.5,
     borderBottomColor: C.sectionTitle,
   },
-  subTitle: { fontSize: 9, fontWeight: "bold", color: C.subheading, marginTop: 6, marginBottom: 2 },
-  sectionText: { fontSize: 10, lineHeight: 1.6, color: C.text },
+  subTitle: { fontSize: H3_SIZE, fontWeight: "bold", color: C.subheading, marginTop: 6, marginBottom: 2, fontFamily: "Helvetica" },
+  sectionText: { fontSize: BODY_SIZE, lineHeight: 1.6, color: C.text, fontFamily: "Times-Roman" },
   bulletRow: { flexDirection: "row", marginBottom: 2 },
-  bullet: { fontSize: 10, color: C.text, width: 14 },
-  bulletText: { fontSize: 10, lineHeight: 1.6, color: C.text, flex: 1 },
+  bullet: { fontSize: BODY_SIZE, color: C.text, width: 14 },
+  bulletText: { fontSize: BODY_SIZE, lineHeight: 1.6, color: C.text, flex: 1, fontFamily: "Times-Roman" },
   impressionBox: {
     backgroundColor: C.impressionBg,
     borderLeftWidth: 3,
     borderLeftColor: C.impressionBorder,
     paddingHorizontal: 14,
-    paddingVertical: 12,
+    paddingVertical: 10,
     borderRadius: 4,
   },
   impressionTitle: {
-    fontSize: 8,
+    fontSize: H2_SIZE,
     color: C.primary,
     textTransform: "uppercase",
-    letterSpacing: 1.2,
+    letterSpacing: H2_LS,
     fontWeight: "bold",
-    marginBottom: 5,
+    fontFamily: "Helvetica",
+    marginBottom: 4,
   },
   footer: {
     marginTop: 24,
@@ -376,20 +384,18 @@ interface TemplateStyleOverrides {
 
 /**
  * Map a CSS font-family string to a built-in PDF font name.
- * Only built-in fonts are safe — external font URL loading can fail silently
- * and produce a blank PDF.
  * Built-in PDF fonts: Helvetica, Times-Roman, Courier (and their Bold/Italic variants).
+ * Returns Helvetica as default safe fallback.
  */
-function cssFamilyToPdf(css: string): string | undefined {
-  if (!css) return undefined;
+function cssFamilyToPdf(css: string): string {
+  if (!css) return "Helvetica";
   const lower = css.toLowerCase();
-  // Serif → Times-Roman (closest PDF built-in to Georgia/Times New Roman)
-  if (lower.includes("georgia") || lower.includes("times") || lower.includes("baskerville")) return "Times-Roman";
-  // Monospace → Courier
-  if (lower.includes("courier") || lower.includes("mono")) return "Courier";
-  // Sans-serif → Helvetica (default, so returning undefined is fine too)
-  if (lower.includes("arial") || lower.includes("helvetica") || lower.includes("sans")) return "Helvetica";
-  return undefined;
+  if (lower.includes("georgia") || lower.includes("times") || lower.includes("baskerville")
+    || lower.includes("palatino") || lower.includes("garamond") || lower.includes("bookman")
+    || lower.includes("serif") || lower.includes("roman")) return "Times-Roman";
+  if (lower.includes("courier") || lower.includes("mono") || lower.includes("consolas")
+    || lower.includes("monospace") || lower.includes("menlo") || lower.includes("fira code")) return "Courier";
+  return "Helvetica";
 }
 
 function parseTemplateOverrides(blocks: string): TemplateStyleOverrides | null {
@@ -481,11 +487,11 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
     fontStyle: (templateOverrides?.h2Italic ? "italic" : "normal") as "italic" | "normal",
     textDecoration: templateOverrides?.h2Underline ? "underline" : "none",
     textTransform: (templateOverrides?.h2AllCaps !== false ? "uppercase" : "none") as "uppercase" | "none",
-    borderBottomColor: templateOverrides?.h2Color || C.sectionTitle,
-    ...(showDivider ? {} : { borderBottomWidth: 0, paddingBottom: 0 }),
-  } as typeof S.sectionTitle;
+    borderBottomWidth: showDivider ? 1.5 : 0,
+    borderBottomColor: showDivider ? (templateOverrides?.h2Color || C.sectionTitle) : undefined,
+    paddingBottom: showDivider ? 3 : 0,
+  } as unknown as typeof S.sectionTitle;
 
-  // Sub-heading (h3)
   const subTitleStyle = {
     ...S.subTitle,
     fontFamily: h3Font,
@@ -494,9 +500,11 @@ function ReportPDFDoc({ report, settings, headerImage, signature, templateOverri
     fontStyle: (templateOverrides?.h3Italic ? "italic" : "normal") as "italic" | "normal",
     textDecoration: templateOverrides?.h3Underline ? "underline" : "none",
     textTransform: (templateOverrides?.h3AllCaps ? "uppercase" : "none") as "uppercase" | "none",
-  } as typeof S.subTitle;
+  } as unknown as typeof S.subTitle;
 
-  const impressionTitleStyle = showImpressionBox ? S.impressionTitle : sectionTitleStyle;
+  const impressionTitleStyle = showImpressionBox && showDivider
+    ? S.impressionTitle
+    : { ...sectionTitleStyle, borderBottomWidth: 0, paddingBottom: 0 };
 
   const sections = report.structuredContent
     ? parseSections(report.structuredContent)
