@@ -105,13 +105,20 @@ function Toolbar({ editor }: { editor: Editor | null }) {
 
 // ── Live dictation status bar ─────────────────────────────────────────────────
 
-const DictationBar = React.memo(function DictationBar({ isRecording }: { isRecording: boolean }) {
+const DictationBar = React.memo(function DictationBar({ isRecording, liveSpeechAvailable }: { isRecording: boolean; liveSpeechAvailable: boolean }) {
   if (!isRecording) return null;
   return (
-    <div className="px-4 py-2 border-b bg-red-50/60 dark:bg-red-950/20 border-red-200/60 dark:border-red-900/40 flex items-center gap-2.5 min-h-[2.25rem] shrink-0">
-      <motion.span className="shrink-0 w-2 h-2 rounded-full bg-red-500"
+    <div className={cn(
+      "px-4 py-2 border-b flex items-center gap-2.5 min-h-[2.25rem] shrink-0",
+      liveSpeechAvailable
+        ? "bg-red-50/60 dark:bg-red-950/20 border-red-200/60 dark:border-red-900/40"
+        : "bg-amber-50/60 dark:bg-amber-950/20 border-amber-200/60 dark:border-amber-900/40",
+    )}>
+      <motion.span className={cn("shrink-0 w-2 h-2 rounded-full", liveSpeechAvailable ? "bg-red-500" : "bg-amber-500")}
         animate={{ scale: [1, 1.5, 1], opacity: [1, 0.5, 1] }} transition={{ duration: 1.1, repeat: Infinity }} />
-      <span className="text-xs text-red-500 dark:text-red-400 font-medium">Listening</span>
+      <span className={cn("text-xs font-medium", liveSpeechAvailable ? "text-red-500 dark:text-red-400" : "text-amber-600 dark:text-amber-400")}>
+        {liveSpeechAvailable ? "Listening" : "Recording (offline mode — MedASR will transcribe after stop)"}
+      </span>
     </div>
   );
 });
@@ -265,6 +272,8 @@ export default function Workspace() {
   const [enhancementState, setEnhancementState] = useState<'idle' | 'highlighting' | 'enhancing' | 'done'>('idle');
   const [medasrReady, setMedasrReady] = useState(false);
   const [medasrSettingUp, setMedasrSettingUp] = useState(false);
+
+  const [liveSpeechAvailable, setLiveSpeechAvailable] = useState(true);
 
   const [isSaving, setIsSaving] = useState(false);
   const [isStructured, setIsStructured] = useState(false);
@@ -510,27 +519,41 @@ export default function Workspace() {
         return;
       }
 
-      // 2. Start Web Speech API for live transcription
+      // 2. Start Web Speech API for live transcription (optional — offline-only mode falls back to MedASR)
+      setLiveSpeechAvailable(true);
       try {
         const ws = new WebSpeechRecorder(
           (displayText) => {
             setTranscript(displayText);
           },
           (errMsg) => {
-            toast.error(errMsg);
-            // If Web Speech fails, stop the whole session
-            if (isRecording) {
-              toggleMic();
+            if (errMsg === 'service-not-allowed') {
+              setLiveSpeechAvailable(false);
+              const isMac = navigator.userAgent.includes('Mac');
+              if (isMac) {
+                toast.warning('Live transcription unavailable', {
+                  description: 'Turn on Dictation in System Settings → Keyboard for live preview. Recording continues — MedASR will transcribe after stop.',
+                  duration: 8000,
+                  action: {
+                    label: 'Open Settings',
+                    onClick: () => {
+                      try { (window as any).__TAURI__?.shell?.open?.('x-apple.systempreferences:com.apple.preference.keyboard?Dictation'); } catch {}
+                    },
+                  },
+                });
+              } else {
+                toast.warning('Live transcription unavailable — recording audio only');
+              }
+            } else {
+              toast.error(errMsg);
             }
           },
         );
         ws.start();
         webSpeechRef.current = ws;
       } catch {
-        audioCaptureRef.current?.cleanup();
-        audioCaptureRef.current = null;
-        toast.error("Failed to start speech recognition");
-        return;
+        setLiveSpeechAvailable(false);
+        toast.warning('Live transcription unavailable — recording audio only');
       }
 
       setIsRecording(true);
@@ -809,7 +832,7 @@ export default function Workspace() {
             </div>
           </div>
 
-          <DictationBar isRecording={isRecording} />
+          <DictationBar isRecording={isRecording} liveSpeechAvailable={liveSpeechAvailable} />
 
           {/* Dictation text + Structure button */}
           <div className="flex flex-col flex-1 overflow-hidden p-4 gap-3" style={{ minHeight: 0 }}>
@@ -818,7 +841,7 @@ export default function Workspace() {
                 value={transcript}
                 onChange={(e) => { setTranscript(e.target.value); autoSaveDictation(e.target.value); }}
                 placeholder={isRecording
-                  ? "Listening..."
+                  ? liveSpeechAvailable ? "Listening..." : "Recording audio..."
                   : "Dictate or type your findings here\u2026"}
                 className={cn(
                   "flex-1 resize-none text-sm leading-relaxed font-mono border-border/50 focus-visible:ring-primary/30 bg-background w-full h-full",

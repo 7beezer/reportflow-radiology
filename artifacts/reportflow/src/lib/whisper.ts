@@ -155,6 +155,12 @@ export class WebSpeechRecorder {
           this.active = false;
           return;
         }
+        // macOS: system dictation service not enabled
+        if (ev.error === 'service-not-allowed') {
+          this.onError('service-not-allowed');
+          this.active = false;
+          return;
+        }
         this.scheduleRestart(SR);
       };
 
