@@ -16,20 +16,7 @@ on:
 
 jobs:
   build-macos:
-    strategy:
-      matrix:
-        include:
-          - arch: aarch64
-            target: aarch64-apple-darwin
-            runner: macos-latest
-            label: Apple Silicon (M1–M4)
-            suffix: arm64
-          - arch: x86_64
-            target: x86_64-apple-darwin
-            runner: macos-13
-            label: Intel
-            suffix: x64
-    runs-on: ${{ matrix.runner }}
+    runs-on: macos-latest
 
     steps:
       - name: Checkout repository
@@ -49,7 +36,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -79,7 +66,7 @@ jobs:
 
             Download the `.dmg` file below and drag ReportFlow to your Applications folder.
 
-            **${{ matrix.label }}** — native build for ${{ matrix.arch }} Macs.
+            **Apple Silicon (M1–M4)** — native ARM64 build.
 
             **Voice dictation:** on first launch a setup dialog guides you through downloading
             the MedASR medical speech model (~400 MB). All transcription runs fully offline after that —
@@ -95,20 +82,20 @@ jobs:
             > ```
           releaseDraft: true
           prerelease: false
-          args: --target ${{ matrix.target }}
+          args: --target aarch64-apple-darwin
 
       - name: Build Tauri app (manual)
         if: github.event_name == 'workflow_dispatch'
         uses: tauri-apps/tauri-action@v0
         with:
           projectPath: artifacts/reportflow
-          args: --target ${{ matrix.target }}
+          args: --target aarch64-apple-darwin
 
       - name: Upload macOS installers
         if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
-          name: ReportFlow-macos-installers-${{ matrix.suffix }}
-          path: artifacts/reportflow/src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg
+          name: ReportFlow-macos-installers
+          path: artifacts/reportflow/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
           retention-days: 30
           if-no-files-found: warn
