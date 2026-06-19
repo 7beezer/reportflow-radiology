@@ -509,10 +509,16 @@ fn ctc_greedy_decode(
                     continue;
                 }
                 if let Some(word) = decode_piece(token) {
-                    if !word.is_empty() && !result.is_empty() && token.starts_with('\u{2581}') {
+                    let punct_word = match word {
+                        "period" => ".",
+                        "comma" => ",",
+                        "colon" => ":",
+                        _ => word,
+                    };
+                    if !punct_word.is_empty() && !result.is_empty() && token.starts_with('\u{2581}') && punct_word != " " {
                         result.push(' ');
                     }
-                    result.push_str(word);
+                    result.push_str(punct_word);
                 }
             }
         }
@@ -540,7 +546,7 @@ fn decode_piece(token: &str) -> Option<&str> {
     if token.starts_with('\u{2581}') {
         let word = token.split_at(3).1;
         if word.is_empty() {
-            None
+            Some(" ")
         } else {
             Some(word)
         }

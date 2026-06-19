@@ -286,10 +286,15 @@ export default function Workspace() {
   const [inputDevices, setInputDevices] = useState<{ deviceId: string; label: string }[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<string>("");
 
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const webSpeechRef = useRef<WebSpeechRecorder | null>(null);
   const audioCaptureRef = useRef<AudioCapture | null>(null);
   const transcriptRef = useRef(transcript);
   useEffect(() => { transcriptRef.current = transcript; }, [transcript]);
+
+  const dictationPrefixRef = useRef("");
+  const dictationSuffixRef = useRef("");
+  const sessionIdRef = useRef(0);
 
   // Load audio devices and current device setting
   useEffect(() => {
@@ -457,8 +462,12 @@ export default function Workspace() {
 
       // 3. Set final transcript from WebSpeech final results
       const finalTranscript = webSpeechRef.current?.finalText ?? transcriptRef.current;
-      setTranscript(finalTranscript);
-      autoSaveDictation(finalTranscript);
+      const pfx = dictationPrefixRef.current;
+      const sfx = dictationSuffixRef.current;
+      const sessionAtStop = sessionIdRef.current;
+      const fullText = pfx + (pfx ? "\n\n" : "") + finalTranscript + (sfx ? "\n\n" : "") + sfx;
+      setTranscript(fullText);
+      autoSaveDictation(fullText);
 
       // 4. If we have audio and MedASR is ready, do the enhancement flow
       if (audioBlob && audioBlob.size > 1000 && isTauri() && medasrReady) {
@@ -479,9 +488,17 @@ export default function Workspace() {
           setEnhancementState('done');
           await new Promise(r => setTimeout(r, 500));
 
-          // Replace transcript with corrected version
-          setTranscript(correctedText);
-          autoSaveDictation(correctedText);
+          // If a new session started while we were processing, discard this result
+          if (sessionIdRef.current !== sessionAtStop) {
+            setEnhancementState('idle');
+            setIsProcessing(false);
+            return;
+          }
+
+          // Replace transcript with corrected version (preserving prefix/suffix)
+          const enhancedText = pfx + (pfx ? "\n\n" : "") + correctedText + (sfx ? "\n\n" : "") + sfx;
+          setTranscript(enhancedText);
+          autoSaveDictation(enhancedText);
         } catch (err) {
           const errMsg = err instanceof Error ? err.message : String(err);
           toast.error(`Transcription correction failed: ${errMsg}`);
@@ -501,10 +518,16 @@ export default function Workspace() {
     } else {
       // ── START ─────────────────────────────────────────────────────────────
 
+      // 0. Capture cursor position for insert-at-cursor dictation
+      const currentText = transcriptRef.current;
+      const cursorPos = textareaRef.current?.selectionStart ?? currentText.length;
+      dictationPrefixRef.current = currentText.slice(0, cursorPos);
+      dictationSuffixRef.current = currentText.slice(cursorPos);
+      sessionIdRef.current += 1;
+
       // Reset enhancement state
       setEnhancementState('idle');
       setIsProcessing(false);
-      setTranscript("");
 
       const deviceId = selectedDevice || undefined;
 
@@ -515,7 +538,14 @@ export default function Workspace() {
         audioCaptureRef.current = ac;
       } catch (err) {
         const errMsg = err instanceof Error ? err.message : String(err);
-        toast.error(`Microphone access failed: ${errMsg}`);
+        if (err instanceof DOMException && err.name === 'NotFoundError') {
+          toast.error('Microphone not found', {
+            description: 'The selected device is no longer available. Try re-selecting a microphone from the dropdown.',
+          });
+          setSelectedDevice("");
+        } else {
+          toast.error(`Microphone access failed: ${errMsg}`);
+        }
         return;
       }
 
@@ -524,7 +554,9 @@ export default function Workspace() {
       try {
         const ws = new WebSpeechRecorder(
           (displayText) => {
-            setTranscript(displayText);
+            const pfx = dictationPrefixRef.current;
+            const sfx = dictationSuffixRef.current;
+            setTranscript(pfx + (pfx ? "\n\n" : "") + displayText + (sfx ? "\n\n" : "") + sfx);
           },
           (errMsg) => {
             if (errMsg === 'service-not-allowed') {
@@ -558,7 +590,7 @@ export default function Workspace() {
 
       setIsRecording(true);
     }
-  }, [isRecording, settings?.preferredInputDevice, medasrReady, autoSaveDictation]);
+  }, [isRecording, selectedDevice, settings?.preferredInputDevice, medasrReady, autoSaveDictation]);
 
   // Cleanup on unmount — stop recorders, clear all timers
   useEffect(() => () => {
@@ -838,7 +870,7 @@ export default function Workspace() {
           <div className="flex flex-col flex-1 overflow-hidden p-4 gap-3" style={{ minHeight: 0 }}>
             <div className="relative flex-1">
               <Textarea
-                value={transcript}
+                ref={textareaRef}value={transcript}
                 onChange={(e) => { setTranscript(e.target.value); autoSaveDictation(e.target.value); }}
                 placeholder={isRecording
                   ? liveSpeechAvailable ? "Listening..." : "Recording audio..."

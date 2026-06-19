@@ -4,10 +4,8 @@
 <dict>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>ReportFlow uses your microphone for offline voice dictation. Audio is processed entirely on your device and never sent anywhere.</string>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>ReportFlow uses speech recognition to provide live dictation preview.</string>
-	<key>NSPhotoLibraryUsageDescription</key>
-	<string>Not used — included for completeness.</string>
+	<key>NSAllowsLocalNetworking</key>
+	<true/>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.medical</string>
 </dict>

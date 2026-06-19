@@ -27,10 +27,14 @@ export async function listAudioDevices(): Promise<MediaDeviceInfo[]> {
 export async function audioBlobToPcmF32(blob: Blob): Promise<Float32Array> {
   const arrayBuffer = await blob.arrayBuffer();
   const audioCtx = new AudioContext();
-  const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-  const channelData = audioBuffer.getChannelData(0);
-  if (audioBuffer.sampleRate === 16000) return channelData;
-  return resampleAudio(channelData, audioBuffer.sampleRate, 16000);
+  try {
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+    const channelData = audioBuffer.getChannelData(0);
+    if (audioBuffer.sampleRate === 16000) return channelData;
+    return resampleAudio(channelData, audioBuffer.sampleRate, 16000);
+  } finally {
+    await audioCtx.close();
+  }
 }
 
 function resampleAudio(input: Float32Array, fromRate: number, toRate: number): Float32Array {
