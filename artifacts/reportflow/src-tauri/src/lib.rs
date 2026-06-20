@@ -23,6 +23,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_macos_permissions::init())
         .setup(|app| {
             // Install bundled voice model on first launch (no download required).
             if !medasr::is_model_downloaded() {

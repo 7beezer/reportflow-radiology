@@ -59,7 +59,7 @@ export default function Settings() {
   const sigInputRef = useRef<HTMLInputElement>(null);
 
   // Audio input device
-  const [inputDevices, setInputDevices] = useState<string[]>([]);
+  const [inputDevices, setInputDevices] = useState<{ deviceId: string; label: string }[]>([]);
   const [selectedDevice, setSelectedDevice] = useState<string>("");
 
   // Mic test
@@ -84,7 +84,7 @@ export default function Settings() {
     // Load images from filesystem (Tauri) or localStorage (web)
     loadImages();
     // Enumerate audio input devices (browser API)
-    listAudioDevices().then(devices => setInputDevices(devices.map(d => d.label || d.deviceId))).catch(() => {});
+    listAudioDevices().then(devices => setInputDevices(devices.map(d => ({ deviceId: d.deviceId, label: d.label || d.deviceId })))).catch(() => {});
   }, [settings]);
 
   const loadImages = async () => {
@@ -511,7 +511,7 @@ export default function Settings() {
                 <div className="space-y-3">
                   <div className="space-y-1.5">
                     <Label>Input Device</Label>
-                    <Select
+                      <Select
                       value={selectedDevice}
                       onValueChange={(val) => {
                         setSelectedDevice(val === "__default__" ? "" : val);
@@ -524,8 +524,8 @@ export default function Settings() {
                       <SelectContent>
                         <SelectItem value="__default__">System Default</SelectItem>
                         {inputDevices.map((device) => (
-                          <SelectItem key={device} value={device}>
-                            {device}
+                          <SelectItem key={device.deviceId} value={device.deviceId}>
+                            {device.label}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -533,7 +533,7 @@ export default function Settings() {
                   </div>
                   <p className="text-xs text-muted-foreground">
                     {selectedDevice
-                      ? `Using: ${selectedDevice}`
+                      ? `Using: ${inputDevices.find(d => d.deviceId === selectedDevice)?.label || selectedDevice}`
                       : "Using system default microphone"}
                   </p>
 

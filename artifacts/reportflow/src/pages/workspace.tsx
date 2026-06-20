@@ -518,6 +518,27 @@ export default function Workspace() {
     } else {
       // ── START ─────────────────────────────────────────────────────────────
 
+      // 0. Pre-flight: request mic permission via native API (triggers TCC prompt on macOS)
+      if (isTauri()) {
+        try {
+          const { requestMicrophonePermission } = await import("tauri-plugin-macos-permissions-api");
+          const granted = await requestMicrophonePermission();
+          if (!granted) {
+            toast.warning('Microphone permission denied', {
+              description: 'Grant microphone access in System Settings → Privacy & Security → Microphone, then try again.',
+              duration: 10000,
+              action: {
+                label: 'Open Settings',
+                onClick: () => {
+                  try { (window as any).__TAURI__?.shell?.open?.('x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'); } catch {}
+                },
+              },
+            });
+            return;
+          }
+        } catch { /* plugin not available on this platform */ }
+      }
+
       // 0. Capture cursor position for insert-at-cursor dictation
       const currentText = transcriptRef.current;
       const cursorPos = textareaRef.current?.selectionStart ?? currentText.length;
